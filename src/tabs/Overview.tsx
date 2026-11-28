@@ -21,6 +21,8 @@ export const DEFINITIONS: [string, string][] = [
   ["Pending onboarding", "Interested sellers who are not live, with the first missing step: registration, account activation, catalogue upload or go-live. Days pending run from the last completed milestone to the latest data date."],
 ];
 
+const SLOTS = ["pool", "allocated", "connected", "contacted", "notInterested", "registration", "callback", "activation", "upload", "liveOptions", "golive"] as const;
+
 export default function Overview({ rows, win, grain, meta }: TabProps) {
   const ui = useUi();
   const k = useMemo(() => kpis(rows, win, meta.poolTotal), [rows, win, meta]);
@@ -48,7 +50,7 @@ export default function Overview({ rows, win, grain, meta }: TabProps) {
   const pick = (ev: EventKey) => { setFocus(ev); drill(ev); };
   return (
     <div>
-      <div className="grid g-hero">
+      <div className="bento">
         <button className="hero" onClick={() => drill(cur.ev)} title="Click to see these sellers">
           <div>
             <div className="l">{cur.label}</div><div className="v">{num(cur.value)}</div><div className="s">{cur.hero}</div>
@@ -58,11 +60,13 @@ export default function Overview({ rows, win, grain, meta }: TabProps) {
             {cur.ev !== "interested" && <span role="button" tabIndex={0} className="hero-reset" onClick={(e) => { e.stopPropagation(); setFocus("interested"); }} onKeyDown={(e) => e.key === "Enter" && setFocus("interested")}>↺ Back to Interested</span>}
           </div>
         </button>
-        <div className="kpis">
-          <Kpi label="Total seller pool" value={num(k.pool)} sub="Unique sellers in the database" help="Unique Seller IDs on the pool list. Not affected by filters." />
-          {T.filter((t) => t.ev !== focus).map((t) => <Kpi key={t.ev} label={t.label} value={num(t.value)} sub={t.sub} onClick={() => pick(t.ev)} />)}
-          <Kpi label="Total live options" value={num(k.liveOptions)} sub="Across all live catalogues" />
-        </div>
+        {SLOTS.map((sl, i) => {
+          if (sl === "pool") return <Kpi key={sl} slot={`t${i + 1} c-${sl}`} label="Total seller pool" value={num(k.pool)} sub="Unique sellers in the database" help="Unique Seller IDs on the pool list. Not affected by filters." />;
+          if (sl === "liveOptions") return <Kpi key={sl} slot={`t${i + 1} c-${sl}`} label="Total live options" value={num(k.liveOptions)} sub="Across all live catalogues" />;
+          // the selected metric moves to the big tile; Interested takes its place
+          const t = T.find((x) => x.ev === (sl === focus ? "interested" : sl))!;
+          return <Kpi key={sl} slot={`t${i + 1} c-${sl}`} label={t.label} value={num(t.value)} sub={t.sub} onClick={() => pick(t.ev)} />;
+        })}
       </div>
 
       <SectionTitle title="Progress at a glance" sub="Click any bar or number to see the sellers behind it" />
