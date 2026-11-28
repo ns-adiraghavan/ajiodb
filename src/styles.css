@@ -169,3 +169,29 @@ table.t tr.red td:first-child { box-shadow: inset 3px 0 0 var(--s-crit); }
 .login .eyebrow { font-size: 11px; letter-spacing: .16em; font-weight: 700; color: #0b8aa0; text-transform: uppercase; }
 .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--navy); color: #fff; padding: 10px 16px; border-radius: 10px; z-index: 90; box-shadow: 0 10px 30px rgba(0,0,0,.3); font-size: 13px; }
 @media (forced-colors: active), print { .hb .fill { background: CanvasText !important; } }
+
+/* ---------- overview mosaic: varied sizes and colours, important numbers larger */
+.bento { display: grid; grid-template-columns: repeat(6, 1fr); grid-auto-rows: 102px; gap: 12px; }
+.bento .hero { grid-column: 1 / 3; grid-row: 1 / 5; min-height: 0; }
+.bento .kpi { display: flex; flex-direction: column; justify-content: space-between; height: 100%; }
+.bento .kpi .v { font-size: 28px; margin-top: 0; line-height: 1.1; }
+.t1 { grid-column: 3; grid-row: 1; } .t2 { grid-column: 4; grid-row: 1; } .t3 { grid-column: 5 / 7; grid-row: 1; }
+.t4 { grid-column: 3; grid-row: 2; } .t5 { grid-column: 4; grid-row: 2; } .t6 { grid-column: 5 / 7; grid-row: 2 / 4; }
+.t7 { grid-column: 3; grid-row: 3; } .t8 { grid-column: 4; grid-row: 3; }
+.t9 { grid-column: 3; grid-row: 4; } .t10 { grid-column: 4; grid-row: 4; } .t11 { grid-column: 5 / 7; grid-row: 4; }
+.bento .t6 .v { font-size: 52px; } .bento .t3 .v, .bento .t11 .v { font-size: 34px; }
+.bento .kpi.c-allocated, .bento .kpi.c-callback { background: #e8f1fb; border-color: #d3e4f6; }
+.bento .kpi.c-notInterested { background: #d9e8f8; border-color: #c4daf2; }
+.bento .kpi.c-upload { background: #eef5fd; border-color: #d3e4f6; }
+.bento .kpi.c-connected, .bento .kpi.c-registration, .bento .kpi.c-golive, .bento .kpi.c-liveOptions { border-color: transparent; color: #fff; }
+.bento .kpi.c-connected { background: #1b64be; } .bento .kpi.c-registration { background: #15488c; }
+.bento .kpi.c-golive { background: #2370c4; } .bento .kpi.c-liveOptions { background: #0a3a5c; }
+.bento .kpi.c-connected .l, .bento .kpi.c-registration .l, .bento .kpi.c-golive .l, .bento .kpi.c-liveOptions .l,
+.bento .kpi.c-connected .v, .bento .kpi.c-registration .v, .bento .kpi.c-golive .v, .bento .kpi.c-liveOptions .v { color: #fff; }
+.bento .kpi.c-connected .s, .bento .kpi.c-registration .s, .bento .kpi.c-golive .s, .bento .kpi.c-liveOptions .s { color: rgba(255,255,255,.82); }
+.bento button.kpi.c-connected:hover { background: #1658a8; } .bento button.kpi.c-registration:hover { background: #103a73; } .bento button.kpi.c-golive:hover { background: #1c5fa8; }
+@media (max-width: 1000px) {
+  .bento { grid-template-columns: repeat(2, 1fr); grid-auto-rows: minmax(88px, auto); }
+  .bento .hero { grid-column: 1 / 3; grid-row: auto; min-height: 200px; }
+  .bento .kpi[class*="t"] { grid-column: auto; grid-row: auto; }
+}
