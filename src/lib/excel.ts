@@ -15,7 +15,7 @@ export interface Check {
 function table(wb: XLSX.WorkBook, names: string[]) {
   const sheetName = wb.SheetNames.find((n) => names.some((x) => x.toLowerCase() === n.trim().toLowerCase()));
   if (!sheetName) return null;
-  const aoa = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sheetName], { header: 1, raw: false, dateNF: "yyyy-mm-dd", defval: null });
+  const aoa = XLSX.utils.sheet_to_json<unknown[]>(wb.Sheets[sheetName], { header: 1, raw: true, defval: null });
   const hi = aoa.slice(0, 25).findIndex((r) => r.some((c) => norm(c) === schema.idHeader));
   if (hi < 0) return { sheetName, headerRow: -1, cols: new Map<string, number>(), rows: [] as unknown[][] };
   const seen: Record<string, number> = {};
@@ -32,7 +32,7 @@ export async function checkWorkbook(file: File, currentRows?: number): Promise<C
   const out: Check = { errors: [], warnings: [] };
   if (!/\.xlsx?$/i.test(file.name)) { out.errors.push("Please choose an Excel file (.xlsx)."); return out; }
   let wb: XLSX.WorkBook;
-  try { wb = XLSX.read(await file.arrayBuffer(), { type: "array" }); } catch { out.errors.push("This file could not be opened as an Excel workbook."); return out; }
+  try { wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true }); } catch { out.errors.push("This file could not be opened as an Excel workbook."); return out; }
 
   const found: Record<string, ReturnType<typeof table>> = {};
   for (const [key, sh] of Object.entries(schema.sheets)) {
@@ -57,7 +57,8 @@ export async function checkWorkbook(file: File, currentRows?: number): Promise<C
   const ids = rows.map((r) => String(r[idc]).trim());
   const counts = new Map<string, number>(); ids.forEach((i) => counts.set(i, (counts.get(i) ?? 0) + 1));
   const sharedIds = [...counts.values()].filter((n) => n > 1).length;
-  const dates = rows.map((r) => String(r[dc] ?? "")).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+  const toIso = (v: unknown): string => { if (v instanceof Date && !isNaN(+v)) return new Date(v.getTime() + 12 * 3600e3).toISOString().slice(0, 10); if (typeof v === "number" && v > 30000 && v < 80000) return new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10); const t = String(v ?? "").trim(); const m = t.match(/^(\d{4}-\d{2}-\d{2})/); if (m) return m[1]; const q = Date.parse(t + " UTC"); return isNaN(q) ? "" : new Date(q).toISOString().slice(0, 10); };
+  const dates = rows.map((r) => toIso(r[dc])).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
   const nCal = found.calendar!.rows.filter((r) => !blank(r[found.calendar!.cols.get(schema.idHeader)!])).length;
   const nMst = found.master ? found.master.rows.filter((r) => !blank(r[found.master!.cols.get(schema.idHeader)!])).length : 0;
   const nPool = found.pool ? found.pool.rows.filter((r) => !blank(r[found.pool!.cols.get(schema.idHeader)!])).length : 0;
