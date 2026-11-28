@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Card, SectionTitle } from "../components/ui";
 import { Kpi } from "../components/KpiTile";
 import { Funnel, HBars, TimeChart } from "../components/Charts";
@@ -31,24 +31,36 @@ export default function Overview({ rows, win, grain, meta }: TabProps) {
   const fun = useMemo(() => funnel(rows, win), [rows, win]);
   const sub = (a: number, b: number, of: string) => (b ? `${pct(a / b)} of ${of}` : "");
   const niRows = called.filter((s) => s.disposition === "Not Interested");
+  const [focus, setFocus] = useState<EventKey>("interested");
+  const T: { ev: EventKey; label: string; hero: string; value: number; sub: string }[] = [
+    { ev: "allocated", label: "Sellers allocated", hero: "sellers allocated to the calling team", value: k.allocated, sub: sub(k.allocated, k.pool, "pool") },
+    { ev: "contacted", label: "Sellers contacted", hero: "sellers contacted at least once", value: k.contacted, sub: `${num(k.attempts)} calling attempts` },
+    { ev: "connected", label: "Connected sellers", hero: "sellers successfully connected", value: k.connected, sub: sub(k.connected, k.contacted, "contacted") },
+    { ev: "interested", label: "Interested sellers", hero: "sellers are interested in selling on AJIO", value: k.interested, sub: sub(k.interested, k.connected, "connected") },
+    { ev: "notInterested", label: "Not interested", hero: "sellers declined onboarding", value: k.notInterested, sub: sub(k.notInterested, k.connected, "connected") },
+    { ev: "callback", label: "Callbacks required", hero: "sellers asked for a callback", value: k.callbacks, sub: sub(k.callbacks, k.connected, "connected") },
+    { ev: "registration", label: "Registration completed", hero: "sellers completed registration", value: k.registration, sub: sub(k.registration, k.interested, "interested") },
+    { ev: "activation", label: "Account activated", hero: "seller accounts activated", value: k.activation, sub: sub(k.activation, k.registration, "registered") },
+    { ev: "upload", label: "Catalogue uploaded", hero: "catalogues uploaded", value: k.upload, sub: sub(k.upload, k.activation, "activated") },
+    { ev: "golive", label: "Catalogue live", hero: "catalogues live on AJIO", value: k.golive, sub: sub(k.golive, k.upload, "uploaded") },
+  ];
+  const cur = T.find((t) => t.ev === focus)!;
+  const pick = (ev: EventKey) => { setFocus(ev); drill(ev); };
   return (
     <div>
       <div className="grid g-hero">
-        <button className="hero" onClick={() => drill("interested")} title="Click to see these sellers">
-          <div><div className="l">Interested sellers</div><div className="v">{num(k.interested)}</div><div className="s">sellers are interested in selling on AJIO</div></div>
-          <div className="t">{num(k.connected)} connected of {num(k.contacted)} contacted · {sub(k.interested, k.connected, "connected sellers")}</div>
+        <button className="hero" onClick={() => drill(cur.ev)} title="Click to see these sellers">
+          <div>
+            <div className="l">{cur.label}</div><div className="v">{num(cur.value)}</div><div className="s">{cur.hero}</div>
+          </div>
+          <div className="t">
+            {cur.ev === "interested" ? `${num(k.connected)} connected of ${num(k.contacted)} contacted · ${cur.sub}` : cur.sub}
+            {cur.ev !== "interested" && <span role="button" tabIndex={0} className="hero-reset" onClick={(e) => { e.stopPropagation(); setFocus("interested"); }} onKeyDown={(e) => e.key === "Enter" && setFocus("interested")}>↺ Back to Interested</span>}
+          </div>
         </button>
         <div className="kpis">
           <Kpi label="Total seller pool" value={num(k.pool)} sub="Unique sellers in the database" help="Unique Seller IDs on the pool list. Not affected by filters." />
-          <Kpi label="Sellers allocated" value={num(k.allocated)} sub={sub(k.allocated, k.pool, "pool")} onClick={() => drill("allocated")} />
-          <Kpi label="Sellers contacted" value={num(k.contacted)} sub={`${num(k.attempts)} calling attempts`} onClick={() => drill("contacted")} />
-          <Kpi label="Connected sellers" value={num(k.connected)} sub={sub(k.connected, k.contacted, "contacted")} onClick={() => drill("connected")} />
-          <Kpi label="Not interested" value={num(k.notInterested)} sub={sub(k.notInterested, k.connected, "connected")} onClick={() => drill("notInterested")} />
-          <Kpi label="Callbacks required" value={num(k.callbacks)} sub={sub(k.callbacks, k.connected, "connected")} onClick={() => drill("callback")} />
-          <Kpi label="Registration completed" value={num(k.registration)} sub={sub(k.registration, k.interested, "interested")} onClick={() => drill("registration")} />
-          <Kpi label="Account activated" value={num(k.activation)} sub={sub(k.activation, k.registration, "registered")} onClick={() => drill("activation")} />
-          <Kpi label="Catalogue uploaded" value={num(k.upload)} sub={sub(k.upload, k.activation, "activated")} onClick={() => drill("upload")} />
-          <Kpi label="Catalogue live" value={num(k.golive)} sub={sub(k.golive, k.upload, "uploaded")} onClick={() => drill("golive")} />
+          {T.filter((t) => t.ev !== focus).map((t) => <Kpi key={t.ev} label={t.label} value={num(t.value)} sub={t.sub} onClick={() => pick(t.ev)} />)}
           <Kpi label="Total live options" value={num(k.liveOptions)} sub="Across all live catalogues" />
         </div>
       </div>
