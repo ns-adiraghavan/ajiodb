@@ -15,7 +15,7 @@ export function Drawer({ title, sub, sellers, onClose }: { title: string; sub?: 
   useEsc(onClose);
   const ui = useUi();
   const C = sellerColumns(ui);
-  const cols = [C.id, C.brand, C.agent, C.callDate, C.connectivity, C.disposition, C.stage, C.interestedDate, C.regDate, C.goLiveDate, C.liveOptions, C.agentRemark];
+  const cols = [C.id, C.brand, C.callDate, C.connectivity, C.disposition, C.stage, C.interestedDate, C.regDate, C.goLiveDate, C.liveOptions, C.agentRemark];
   return (
     <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <aside className="drawer" role="dialog" aria-label={title}>
@@ -40,8 +40,8 @@ export function SellerModal({ s, onClose }: { s: Seller; onClose: () => void }) 
   const ni = s.disposition === "Not Interested";
   type Step = { t: string; d?: string; state: "done" | "pending" | "fail"; note?: ReactNode };
   const steps: Step[] = [
-    { t: "Called", d: s.callDate, state: s.callDate ? "done" : "pending", note: [s.agent && `Agent: ${s.agent}`, s.mode && `Mode: ${s.mode}`, s.attempts != null && `Attempts: ${s.attempts}`, s.connectivity].filter(Boolean).join(" · ") },
-    { t: `Outcome: ${s.disposition ?? "–"}`, d: s.callDate, state: ni ? "fail" : s.disposition ? "done" : "pending", note: [s.dispositionLogged && s.dispositionLogged !== s.disposition ? `Logged on call: ${s.dispositionLogged}` : "", s.level && `Level: ${s.level}`, s.niReason && `Reason: ${s.niReason}`, s.agentRemark].filter(Boolean).join(" · ") },
+    { t: "Called", d: s.callDate, state: s.callDate ? "done" : "pending", note: [s.mode && `Mode: ${s.mode}`, s.attempts != null && `Attempts: ${s.attempts}`, s.connectivity].filter(Boolean).join(" · ") },
+    { t: `Outcome: ${s.disposition ?? "–"}`, d: s.callDate, state: ni ? "fail" : s.disposition ? "done" : "pending", note: [s.dispositionLogged && s.dispositionLogged !== s.disposition ? `Logged on call: ${s.dispositionLogged}` : "", s.niReason && `Reason: ${s.niReason}`, s.agentRemark].filter(Boolean).join(" · ") },
   ];
   if (s.interested) {
     steps.push(
@@ -63,7 +63,7 @@ export function SellerModal({ s, onClose }: { s: Seller; onClose: () => void }) 
             <h2 style={{ margin: "2px 0", fontSize: 19 }}>{s.brand ?? s.id}</h2>
             <div className="mono muted" style={{ fontSize: 12 }}>{s.id}</div>
             <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
-              {s.stage && <Tag tone="blue">{s.stage}</Tag>}{s.disposition && <Tag tone={s.interested ? "good" : ni ? "crit" : undefined}>{s.disposition}</Tag>}{s.level && <Tag>{s.level}</Tag>}{s.priority && <Tag>Priority: {s.priority}</Tag>}
+              {s.stage && <Tag tone="blue">{s.stage}</Tag>}{s.disposition && <Tag tone={s.interested ? "good" : ni ? "crit" : undefined}>{s.disposition}</Tag>}{s.priority && <Tag>Priority: {s.priority}</Tag>}
               {s.flags?.includes("dupId") && <Tag tone="warn">Seller ID shared with another brand</Tag>}
             </div>
           </div>
