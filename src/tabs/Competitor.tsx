@@ -44,7 +44,7 @@ export default function Competitor({ rows }: TabProps) {
       </div>
       <SectionTitle title="Competitor benchmarking" sub="AJIO inventory is shown only where captured" />
       <Card>
-        <DataTable cols={[C.id, C.brand, C.compBrand, C.category, C.competitor, C.compCatalog, C.compInventory, C.ajioInventory, C.margin, C.priceBracket, C.compLink]} rows={comp} rowKey={(s) => s.key} onRowClick={ui.openSeller} pageSize={25} search exportName="ajio-competitor-benchmarking" />
+        <DataTable cols={[C.id, C.brand, C.compBrand, C.category, C.competitor, C.compCatalog, C.compInventory, C.ajioInventory, C.margin, C.priceBracket, C.compLink]} rows={comp} rowKey={(s) => s.key} onRowClick={ui.openSeller} pageSize={25} search compact exportName="ajio-competitor-benchmarking" />
       </Card>
     </div>
   );
