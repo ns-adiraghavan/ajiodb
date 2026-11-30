@@ -42,7 +42,7 @@ const d25 = day.find((r) => r.period === "2026-11-25")!;
 eq("day 25 Nov contacted", d25.contacted, ref.day_1125.contacted);
 eq("day 25 Nov connected", d25.connected, ref.day_1125.connected);
 eq("day 25 Nov rnr", d25.rnr, ref.day_1125.rnr);
-eq("day grain has no gaps (22 Nov present as zero)", day.find((r) => r.period === "2026-11-22")?.contacted, 0);
+eq("empty days are left out (22 Nov has no calls)", day.find((r) => r.period === "2026-11-22"), undefined);
 const wk = report(rows, "week", OPEN);
 const w23 = wk.find((r) => r.period === "2026-11-23")!;
 eq("week 23 Nov contacted", w23.contacted, ref.week_1123.contacted);
