@@ -19,8 +19,10 @@ export const DEFINITIONS: [string, string][] = [
   ["Pending onboarding", "Interested sellers who are not live, with the first missing step: registration, account activation, catalogue upload or go-live. Days pending run from the last completed milestone to the latest data date."],
 ];
 
-// Tile order maps to the mosaic slots t1-t9 in styles.css. Every tile is always drawn, so a metric that is 0 today still shows and fills in once data arrives.
-const SLOTS = ["contacted", "notInterested", "connected", "callback", "activation", "registration", "upload", "liveOptions", "golive"] as const;
+// Equal-sized tiles. Catalogue-level tiles (activation onwards) are drawn only once at least one seller has reached that step.
+const SLOTS = ["contacted", "connected", "notInterested", "callback", "registration", "activation", "upload", "liveOptions", "golive"] as const;
+const LATE = new Set<string>(["activation", "upload", "liveOptions", "golive"]);
+const LATE_STAGES = new Set(["Cataloguing", "Inventory Upload", "Catalogue Go-Live"]);
 const DISPOSITIONS = ["Interested for Onboarding", "Call Back Requested", "Not Interested", "RNR (No Response)", "Not Reachable / Switched Off", "Picked & Disconnected"];
 // Activity-chart lines: the first three always show; later milestones join the chart as soon as they have data in the selected period.
 const LINES: { key: "contacted" | "connected" | "interested" | "registrations" | "activations" | "uploads" | "goLive"; label: string; always?: boolean }[] = [
@@ -36,8 +38,8 @@ export default function Overview({ rows, win, grain }: TabProps) {
   const rep = useMemo(() => report(rows, grain, win), [rows, grain, win]);
   const lines = useMemo(() => LINES.filter((l) => l.always || rep.some((r) => r[l.key] > 0)), [rep]);
   const series = useMemo(() => rep.map((r) => ({ label: r.label, ...Object.fromEntries(lines.map((l) => [l.label, r[l.key]])) })), [rep, lines]);
-  const stages = useMemo(() => stageCounts(rows), [rows]);
-  const fun = useMemo(() => funnel(rows, win), [rows, win]);
+  const stages = useMemo(() => stageCounts(rows).filter((s) => s.value > 0 || !LATE_STAGES.has(s.name)), [rows]);
+  const fun = useMemo(() => funnel(rows, win).filter((f, i) => i < 3 || f.value > 0), [rows, win]);
   const sub = (a: number, b: number, of: string) => (b ? `${pct(a / b)} of ${of}` : "");
   const niRows = called.filter((s) => s.disposition === "Not Interested");
   const [focus, setFocus] = useState<EventKey>("interested");
@@ -53,11 +55,14 @@ export default function Overview({ rows, win, grain }: TabProps) {
     { ev: "golive", label: "Catalogue live", hero: "catalogues live on AJIO", value: k.golive, sub: sub(k.golive, k.upload, "uploaded") },
   ];
   const cur = T.find((t) => t.ev === focus)!;
+  const lateValue: Record<string, number> = { activation: k.activation, upload: k.upload, liveOptions: k.liveOptions, golive: k.golive };
+  const tiles = SLOTS.filter((sl) => !LATE.has(sl) || lateValue[sl] > 0);
+  const heroRows = Math.max(2, Math.ceil(tiles.length / 4));
   const pick = (ev: EventKey) => { setFocus(ev); drill(ev); };
   return (
     <div>
       <div className="bento">
-        <button className="hero" onClick={() => drill(cur.ev)} title="Click to see these sellers">
+        <button className="hero" style={{ ["--hr" as string]: heroRows }} onClick={() => drill(cur.ev)} title="Click to see these sellers">
           <div>
             <div className="l">{cur.label}</div><div className="v">{num(cur.value)}</div><div className="s">{cur.hero}</div>
           </div>
@@ -66,11 +71,11 @@ export default function Overview({ rows, win, grain }: TabProps) {
             {cur.ev !== "interested" && <span role="button" tabIndex={0} className="hero-reset" onClick={(e) => { e.stopPropagation(); setFocus("interested"); }} onKeyDown={(e) => e.key === "Enter" && setFocus("interested")}>↺ Back to Interested</span>}
           </div>
         </button>
-        {SLOTS.map((sl, i) => {
-          if (sl === "liveOptions") return <Kpi key={sl} slot={`t${i + 1} c-${sl}`} label="Total live options" value={num(k.liveOptions)} sub="Across all live catalogues" />;
+        {tiles.map((sl, i) => {
+          if (sl === "liveOptions") return <Kpi key={sl} slot={`c-${sl}`} label="Total live options" value={num(k.liveOptions)} sub="Across all live catalogues" />;
           // the selected metric moves to the big tile; Interested takes its place
           const t = T.find((x) => x.ev === (sl === focus ? "interested" : sl))!;
-          return <Kpi key={sl} slot={`t${i + 1} c-${sl}`} label={t.label} value={num(t.value)} sub={t.sub} onClick={() => pick(t.ev)} />;
+          return <Kpi key={sl} slot={`c-${sl}`} label={t.label} value={num(t.value)} sub={t.sub} onClick={() => pick(t.ev)} />;
         })}
       </div>
 
