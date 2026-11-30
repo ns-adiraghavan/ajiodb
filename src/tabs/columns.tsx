@@ -10,7 +10,6 @@ export interface TabProps { rows: Seller[]; allRows: Seller[]; win: Win; grain: 
 
 const d = (get: (s: Seller) => string | undefined, key: string, label: string): Col<Seller> => ({ key, label, value: get, render: (s) => (get(s) ? fmtDate(get(s)) : <span className="muted">–</span>) });
 const t = (key: string, label: string, get: (s: Seller) => string | number | undefined, extra?: Partial<Col<Seller>>): Col<Seller> => ({ key, label, value: (s) => get(s) ?? null, ...extra });
-const levelTone = (l?: string) => (l === "Hot" ? "crit" : l === "Warm" ? "warn" : "blue");
 
 export function sellerColumns(ui: Ui) {
   const contact = (k: "email" | "phone" | "altPhone") => (s: Seller) => ui.contacts?.[s.key]?.[k];
@@ -21,17 +20,13 @@ export function sellerColumns(ui: Ui) {
     email: t("email", "Seller email", contact("email")),
     phone: t("phone", "Contact number", contact("phone")),
     category: t("category", "Category", (s) => s.category),
-    agent: t("agent", "Allocated agent", (s) => s.agent),
     callDate: d((s) => s.callDate, "callDate", "Date of calling"),
     attempts: t("attempts", "Attempts", (s) => s.attempts, { align: "r" }),
-    mode: t("mode", "Mode of calling", (s) => s.mode),
     connectivity: t("connectivity", "Connectivity", (s) => s.connectivity),
     disposition: t("disposition", "Call disposition", (s) => s.disposition),
-    level: t("level", "Interested level", (s) => s.level, { render: (s) => (s.level ? <Tag tone={levelTone(s.level)}>{s.level}</Tag> : <span className="muted">–</span>) }),
     niReason: t("niReason", "Not-interested reason", (s) => s.niReason),
     existing: t("existing", "Existing on AJIO", (s) => s.existing),
-    leadType: t("leadType", "Lead type", (s) => s.leadType),
-    agentRemark: t("agentRemark", "Agent remark", (s) => s.agentRemark, { render: (s) => <span className="clamp" title={s.agentRemark}>{s.agentRemark ?? "–"}</span> }),
+    agentRemark: t("agentRemark", "Call remark", (s) => s.agentRemark, { render: (s) => <span className="clamp" title={s.agentRemark}>{s.agentRemark ?? "–"}</span> }),
     competitor: t("competitor", "Competitor platform", (s) => s.competitor),
     compBrand: t("compBrand", "Brand on competitor", (s) => s.compBrand),
     compCatalog: t("compCatalog", "Competitor catalogue size", (s) => s.compCatalog, { align: "r" }),
