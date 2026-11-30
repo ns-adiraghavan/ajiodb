@@ -6,7 +6,7 @@ import type { Tally } from "../data/metrics";
 /** Horizontal bar list: name, thin bar, direct value. Rows are buttons when onPick is given (drill-down). */
 export function HBars({ data, onPick, color = BAR, total, empty = "No data in this selection." }: { data: Tally[]; onPick?: (name: string) => void; color?: string; total?: number; empty?: string }) {
   const max = Math.max(1, ...data.map((d) => d.value));
-  if (!data.length || data.every((d) => d.value === 0)) return <div style={{ color: "var(--ink-3)", padding: "10px 0" }}>{empty}</div>;
+  if (!data.length) return <div style={{ color: "var(--ink-3)", padding: "10px 0" }}>{empty}</div>;
   return (
     <div>
       {data.map((d) => {
