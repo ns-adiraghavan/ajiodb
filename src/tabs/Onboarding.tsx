@@ -23,7 +23,6 @@ export default function Onboarding({ rows, win, grain, meta }: TabProps) {
     { key: "activity", label: "Pending activity", value: (p) => p.activity, render: (p) => <b>{p.activity}</b> },
     { key: "since", label: "Waiting since", value: (p) => p.since, render: (p) => <>{fmtDate(p.since)}</> },
     { key: "days", label: "Days pending", align: "r", value: (p) => p.days, render: (p) => (p.days == null ? <>–</> : <Tag tone={p.days >= 7 ? "crit" : p.days >= 3 ? "warn" : undefined}>{p.days === 0 ? "today" : `${p.days}d`}</Tag>) },
-    { key: "agent", label: "Agent", value: (p) => p.seller.agent },
     { key: "remark", label: "Latest remark", value: (p) => p.remark, render: (p) => <span className="clamp" title={p.remark}>{p.remark ?? "–"}</span> },
   ];
   const kp = (label: string, ev: Parameters<typeof list>[1]) => <Kpi label={label} value={num(list(rows, ev, win).length)} onClick={() => ui.openDrill(label, list(rows, ev, win))} />;
@@ -45,7 +44,7 @@ export default function Onboarding({ rows, win, grain, meta }: TabProps) {
       </div>
       <div style={{ height: 14 }} />
       <Card title="Onboarding milestone report" sub="Every seller who has shown interest, with the date of each milestone">
-        <DataTable cols={[C.id, C.brand, C.agent, C.interestedDate, C.regDate, C.activationDate, C.uploadDate, C.goLiveDate, C.liveOptions, C.stage]} rows={milestoneRows} rowKey={(s) => s.key} onRowClick={ui.openSeller} pageSize={20} search exportName="ajio-onboarding-milestones" />
+        <DataTable cols={[C.id, C.brand, C.interestedDate, C.regDate, C.activationDate, C.uploadDate, C.goLiveDate, C.liveOptions, C.stage]} rows={milestoneRows} rowKey={(s) => s.key} onRowClick={ui.openSeller} pageSize={20} search exportName="ajio-onboarding-milestones" />
       </Card>
 
       <SectionTitle title="Pending onboarding" sub="Interested sellers who are stuck or incomplete" />
