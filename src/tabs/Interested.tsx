@@ -15,7 +15,7 @@ export default function Interested({ rows, win, grain }: TabProps) {
   const C = sellerColumns(ui);
   const series = useMemo(() => report(rows, grain, win).map((r) => ({ label: r.label, "Became interested": r.interested, "Meetings scheduled": r.meetings, "Registrations": r.registrations })), [rows, grain, win]);
   const remark = (s: Seller) => s.calRemark ?? s.remarks ?? s.agentRemark;
-  const cols: Col<Seller>[] = [C.id, C.brand, C.agent, C.meetingDate, C.meetingTime, C.meetLink, C.calConnectivity, C.regDate, C.scp, C.level,
+  const cols: Col<Seller>[] = [C.id, C.brand, C.meetingDate, C.meetingTime, C.meetLink, C.calConnectivity, C.regDate, C.scp,
     { key: "remarkAll", label: "Remarks", value: remark, render: (s) => <span className="clamp" title={remark(s)}>{remark(s) ?? "–"}</span> },
     { key: "follow", label: "Follow-up", value: (s) => (!s.meetingDate ? "Meeting pending" : s.scp !== "Done" ? "SCP pending" : "On track"),
       render: (s) => !s.meetingDate ? <Tag tone="warn">Meeting pending</Tag> : s.scp !== "Done" ? <Tag tone="warn">SCP pending</Tag> : <Tag tone="good">On track</Tag> },
