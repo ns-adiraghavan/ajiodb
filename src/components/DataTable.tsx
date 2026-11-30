@@ -10,11 +10,11 @@ export interface Col<T> {
 interface Props<T> {
   cols: Col<T>[]; rows: T[]; rowKey: (r: T) => string; onRowClick?: (r: T) => void;
   pageSize?: number; exportName?: string; rowClass?: (r: T) => string | undefined;
-  totals?: Record<string, ReactNode>; empty?: string; search?: boolean; maxHeight?: number; defaultSort?: { key: string; dir: 1 | -1 };
+  totals?: Record<string, ReactNode>; compact?: boolean; empty?: string; search?: boolean; maxHeight?: number; defaultSort?: { key: string; dir: 1 | -1 };
 }
 const cmp = (a: unknown, b: unknown) => (typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true }));
 
-export default function DataTable<T>({ cols, rows, rowKey, onRowClick, pageSize = 25, exportName, rowClass, totals, empty, search, maxHeight, defaultSort }: Props<T>) {
+export default function DataTable<T>({ cols, rows, rowKey, onRowClick, pageSize = 25, exportName, rowClass, totals, compact, empty, search, maxHeight, defaultSort }: Props<T>) {
   const [sort, setSort] = useState<{ key: string; dir: 1 | -1 } | null>(defaultSort ?? null);
   const [page, setPage] = useState(0);
   const [q, setQ] = useState("");
@@ -52,7 +52,7 @@ export default function DataTable<T>({ cols, rows, rowKey, onRowClick, pageSize 
         </div>
       )}
       <div className="tbl-wrap" style={maxHeight ? { maxHeight } : undefined}>
-        <table className="t">
+        <table className={compact ? "t compact" : "t"}>
           <thead>
             <tr>
               {cols.map((c) => (
@@ -65,7 +65,7 @@ export default function DataTable<T>({ cols, rows, rowKey, onRowClick, pageSize 
           <tbody>
             {slice.map((r) => (
               <tr key={rowKey(r)} className={`${onRowClick ? "click" : ""} ${rowClass?.(r) ?? ""}`} onClick={onRowClick ? () => onRowClick(r) : undefined}>
-                {cols.map((c) => <td key={c.key} className={c.align === "r" ? "r num" : ""}>{c.render ? c.render(r) : (c.value(r) ?? <span className="muted">–</span>)}</td>)}
+                {cols.map((c) => <td key={c.key} className={c.align === "r" ? "r num" : ""} title={compact ? String(c.value(r) ?? "") : undefined}>{c.render ? c.render(r) : (c.value(r) ?? <span className="muted">–</span>)}</td>)}
               </tr>
             ))}
             {!slice.length && <tr><td colSpan={cols.length} style={{ textAlign: "center", padding: 24, color: "var(--ink-3)" }}>{empty ?? "No rows to show."}</td></tr>}
