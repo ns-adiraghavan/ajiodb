@@ -50,7 +50,10 @@ const Tip = ({ active, payload, label }: { active?: boolean; payload?: { name: s
   ) : null;
 
 /** Time chart: lines for daily series, thin grouped columns for week / month. One axis, one unit. */
-export function TimeChart({ data, series, kind, height = 240 }: { data: Record<string, number | string>[]; series: TSeries[]; kind: "line" | "bar"; height?: number }) {
+export function TimeChart({ data, series: allSeries, kind, height = 240 }: { data: Record<string, number | string>[]; series: TSeries[]; kind: "line" | "bar"; height?: number }) {
+  // a series with no values in the selection stays off the chart until it has data
+  const live = allSeries.filter((s) => data.some((d) => Number(d[s.key]) > 0));
+  const series = live.length ? live : allSeries;
   if (!data.length) return <div style={{ color: "var(--ink-3)", padding: 20 }}>No dated activity in this selection.</div>;
   const common = { data, margin: { top: 8, right: 8, bottom: 0, left: -8 } };
   const axes = (
