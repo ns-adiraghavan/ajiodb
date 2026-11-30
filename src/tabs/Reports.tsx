@@ -9,7 +9,6 @@ import type { TabProps } from "./columns";
 
 type Num = Exclude<keyof ReportRow, "period" | "label" | "start" | "end">;
 const COLS: { key: Num; label: string; ev?: EventKey; title: string }[] = [
-  { key: "allocated", label: "Sellers allocated", ev: "allocated", title: "Allocated, dated by Date of calling" },
   { key: "contacted", label: "Sellers contacted", ev: "contacted", title: "Unique sellers called in the period" },
   { key: "attempts", label: "Calling attempts", title: "Sum of Attempted for calls made in the period" },
   { key: "connected", label: "Connected", ev: "connected", title: "Sellers connected" },
