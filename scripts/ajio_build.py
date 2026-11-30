@@ -12,6 +12,7 @@ Rules (see docs/BUILD_PLAN.md):
 """
 from __future__ import annotations
 
+from difflib import SequenceMatcher
 import json
 import math
 import re
@@ -294,12 +295,20 @@ def build(path: str | Path) -> dict:
         shared = id_counts[t["id"]] > 1
         cal = pick(cal_idx.get(t["id"], []), brand, ["brand"])
         mst = pick(mst_idx.get(t["id"], []), brand, ["brand"])
-        # a single secondary row attached to a shared ID is only trusted if the brand matches
-        if shared:
-            if cal and slug(cal.get("brand") or "") != slug(brand or ""):
-                cal = None
-            if mst and slug(mst.get("brand") or "") != slug(brand or ""):
-                mst = None
+        # A secondary row (Calendar / Sheet8) is only trusted when its brand matches the tracker brand, for every ID,
+        # so an ID typo cannot pull another brand's Interested Date, stage or contact details onto this seller.
+        # Rows that are dropped here are listed in the data-quality report as unmatched.
+        def same_brand(other):
+            a, b = slug(other.get("brand") or ""), slug(brand or "")
+            if not (a and b):
+                return False
+            if a == b or (min(len(a), len(b)) >= 5 and (a in b or b in a)):
+                return True
+            return SequenceMatcher(None, a, b).ratio() >= 0.85  # tolerate small typos, e.g. "Jacke" vs "Jack"
+        if cal and not same_brand(cal):
+            cal = None
+        if mst and not same_brand(mst):
+            mst = None
         if cal:
             cal_used.add(id(cal))
         if mst:
