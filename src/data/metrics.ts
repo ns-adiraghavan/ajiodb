@@ -28,13 +28,12 @@ export const interestedOn = (s: Seller) => s.interestedDate ?? (s.interested ? s
 export const attemptsOf = (s: Seller) => s.attempts ?? (s.callDate ? 1 : 0);
 
 export type EventKey =
-  | "allocated" | "contacted" | "connected" | "rnr" | "notReachable" | "callback" | "notInterested"
+  | "contacted" | "connected" | "rnr" | "notReachable" | "callback" | "notInterested"
   | "interested" | "meeting" | "registration" | "activation" | "upload" | "golive";
 
 interface EventDef { label: string; date: (s: Seller) => string | undefined; when: (s: Seller) => boolean }
 
 export const EVENTS: Record<EventKey, EventDef> = {
-  allocated: { label: "Sellers allocated", date: (s) => s.callDate, when: (s) => !!s.agent },
   contacted: { label: "Sellers contacted", date: (s) => s.callDate, when: (s) => !!s.callDate || (s.attempts ?? 0) >= 1 },
   connected: { label: "Connected sellers", date: (s) => s.callDate, when: (s) => s.connectivity === "Connected" },
   rnr: { label: "RNR (no response)", date: (s) => s.callDate, when: (s) => s.connectivity === "RNR (No Response)" },
@@ -66,14 +65,13 @@ export function attemptsTotal(rows: Seller[], win: Win): number {
 
 // ---------------------------------------------------------------- KPIs
 export interface Kpis {
-  pool: number; allocated: number; contacted: number; connected: number; interested: number; notInterested: number;
+  contacted: number; connected: number; interested: number; notInterested: number;
   callbacks: number; registration: number; activation: number; upload: number; golive: number; liveOptions: number;
   rnr: number; notReachable: number; meetings: number; attempts: number;
 }
-export function kpis(rows: Seller[], win: Win, poolTotal: number): Kpis {
+export function kpis(rows: Seller[], win: Win): Kpis {
   return {
-    pool: poolTotal,
-    allocated: count(rows, "allocated", win), contacted: count(rows, "contacted", win), connected: count(rows, "connected", win),
+    contacted: count(rows, "contacted", win), connected: count(rows, "connected", win),
     interested: count(rows, "interested", win), notInterested: count(rows, "notInterested", win), callbacks: count(rows, "callback", win),
     registration: count(rows, "registration", win), activation: count(rows, "activation", win), upload: count(rows, "upload", win),
     golive: count(rows, "golive", win), liveOptions: liveOptionsTotal(rows, win), rnr: count(rows, "rnr", win),
@@ -83,13 +81,14 @@ export function kpis(rows: Seller[], win: Win, poolTotal: number): Kpis {
 
 // ---------------------------------------------------------------- tallies
 export interface Tally { name: string; value: number }
-export function tally(rows: Seller[], pick: (s: Seller) => string | undefined | null, order?: string[], missing?: string): Tally[] {
+export function tally(rows: Seller[], pick: (s: Seller) => string | undefined | null, order?: string[], missing?: string, zeroFill = false): Tally[] {
   const m = new Map<string, number>();
   for (const s of rows) {
     const k = pick(s) ?? missing;
     if (k == null) continue;
     m.set(k, (m.get(k) ?? 0) + 1);
   }
+  if (zeroFill && order) for (const n of order) if (!m.has(n)) m.set(n, 0);
   const out = [...m].map(([name, value]) => ({ name, value }));
   if (order) {
     const idx = (n: string) => (order.includes(n) ? order.indexOf(n) : 999);
@@ -138,20 +137,20 @@ export function periodLabel(key: string, g: Grain): string {
 
 export interface ReportRow {
   period: string; label: string; start: string; end: string;
-  allocated: number; contacted: number; attempts: number; connected: number; rnr: number; notReachable: number;
+  contacted: number; attempts: number; connected: number; rnr: number; notReachable: number;
   callbacks: number; interested: number; notInterested: number; meetings: number; registrations: number;
   activations: number; uploads: number; goLive: number; liveOptions: number;
 }
 type Num = Exclude<keyof ReportRow, "period" | "label" | "start" | "end">;
 const SPEC: [Num, EventKey | "attempts" | "liveOptions"][] = [
-  ["allocated", "allocated"], ["contacted", "contacted"], ["connected", "connected"], ["rnr", "rnr"], ["notReachable", "notReachable"],
+  ["contacted", "contacted"], ["connected", "connected"], ["rnr", "rnr"], ["notReachable", "notReachable"],
   ["callbacks", "callback"], ["interested", "interested"], ["notInterested", "notInterested"], ["meetings", "meeting"],
   ["registrations", "registration"], ["activations", "activation"], ["uploads", "upload"], ["goLive", "golive"],
   ["attempts", "attempts"], ["liveOptions", "liveOptions"],
 ];
 const blankRow = (period: string, g: Grain): ReportRow => ({
   period, label: periodLabel(period, g), start: periodStart(period, g), end: periodEnd(period, g),
-  allocated: 0, contacted: 0, attempts: 0, connected: 0, rnr: 0, notReachable: 0, callbacks: 0, interested: 0,
+  contacted: 0, attempts: 0, connected: 0, rnr: 0, notReachable: 0, callbacks: 0, interested: 0,
   notInterested: 0, meetings: 0, registrations: 0, activations: 0, uploads: 0, goLive: 0, liveOptions: 0,
 });
 
@@ -183,7 +182,7 @@ export function sumReport(rows: ReportRow[]): Record<Num, number> {
 // ---------------------------------------------------------------- funnel / stage / agents
 export function funnel(rows: Seller[], win: Win) {
   return [
-    { key: "allocated" as EventKey, name: "Allocated", value: count(rows, "allocated", win) },
+    { key: "contacted" as EventKey, name: "Contacted", value: count(rows, "contacted", win) },
     { key: "connected" as EventKey, name: "Connected", value: count(rows, "connected", win) },
     { key: "interested" as EventKey, name: "Interested", value: count(rows, "interested", win) },
     { key: "registration" as EventKey, name: "Registered", value: count(rows, "registration", win) },
@@ -204,24 +203,6 @@ export const STAGE_HELP: Record<string, string> = {
 };
 export const stageCounts = (rows: Seller[]) =>
   STAGES.map((name) => ({ name, value: rows.filter((s) => s.stage === name).length }));
-
-export interface AgentRow {
-  agent: string; allocated: number; contacted: number; attempts: number; connected: number; rnr: number;
-  interested: number; notInterested: number; callbacks: number; meetings: number; connectRate: number; interestRate: number;
-}
-export function agentTable(rows: Seller[], win: Win): AgentRow[] {
-  const agents = [...new Set(rows.map((s) => s.agent).filter(Boolean) as string[])];
-  const out = agents.map((agent) => {
-    const r = rows.filter((s) => s.agent === agent);
-    const contacted = count(r, "contacted", win), connected = count(r, "connected", win), interested = count(r, "interested", win);
-    return {
-      agent, allocated: count(r, "allocated", win), contacted, attempts: attemptsTotal(r, win), connected,
-      rnr: count(r, "rnr", win), interested, notInterested: count(r, "notInterested", win), callbacks: count(r, "callback", win),
-      meetings: count(r, "meeting", win), connectRate: contacted ? connected / contacted : 0, interestRate: connected ? interested / connected : 0,
-    };
-  });
-  return out.filter((a) => a.allocated || a.contacted || a.interested).sort((a, b) => b.allocated - a.allocated || a.agent.localeCompare(b.agent));
-}
 
 // ---------------------------------------------------------------- interested / meetings
 export function interestedBlock(rows: Seller[], win: Win) {
@@ -267,17 +248,15 @@ export function bucketize(vals: (number | undefined)[], buckets: [string, number
 
 // ---------------------------------------------------------------- filters
 export interface Filters {
-  q: string; agent: string[]; category: string[]; stage: string[]; disposition: string[];
-  connectivity: string[]; level: string[]; priority: string[]; competitor: string[];
+  q: string; category: string[]; stage: string[]; disposition: string[];
+  connectivity: string[]; priority: string[]; competitor: string[];
 }
-export const NO_FILTERS: Filters = { q: "", agent: [], category: [], stage: [], disposition: [], connectivity: [], level: [], priority: [], competitor: [] };
+export const NO_FILTERS: Filters = { q: "", category: [], stage: [], disposition: [], connectivity: [], priority: [], competitor: [] };
 export const FILTER_FIELDS: { key: Exclude<keyof Filters, "q">; label: string; pick: (s: Seller) => string | undefined }[] = [
-  { key: "agent", label: "Agent", pick: (s) => s.agent },
   { key: "category", label: "Category", pick: (s) => s.category },
   { key: "stage", label: "Current stage", pick: (s) => s.stage },
   { key: "disposition", label: "Call disposition", pick: (s) => s.disposition },
   { key: "connectivity", label: "Connectivity", pick: (s) => s.connectivity },
-  { key: "level", label: "Interested level", pick: (s) => s.level },
   { key: "priority", label: "Priority", pick: (s) => s.priority },
   { key: "competitor", label: "Competitor platform", pick: (s) => s.competitor },
 ];
