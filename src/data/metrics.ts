@@ -119,12 +119,6 @@ export function periodEnd(key: string, g: Grain): string {
   return iso(new Date(Date.UTC(y, m, 0)));
 }
 export function periodStart(key: string, g: Grain): string { return g === "month" ? key + "-01" : key; }
-function nextPeriod(key: string, g: Grain): string {
-  if (g === "day") return addDays(key, 1);
-  if (g === "week") return addDays(key, 7);
-  const [y, m] = key.split("-").map(Number);
-  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
-}
 export function periodLabel(key: string, g: Grain): string {
   if (g === "month") { const [y, m] = key.split("-").map(Number); return `${MONTHS[m - 1]} ${y}`; }
   const a = utc(periodStart(key, g));
@@ -166,11 +160,8 @@ export function report(rows: Seller[], g: Grain, win: Win): ReportRow[] {
       if (def.when(s) && d && inWin(d, win)) row(d)[col] += 1;
     }
   }
-  const keys = [...m.keys()].sort();
-  if (!keys.length) return [];
-  const out: ReportRow[] = [];
-  for (let k = keys[0]; k <= keys[keys.length - 1]; k = nextPeriod(k, g)) out.push(m.get(k) ?? blankRow(k, g));
-  return out;
+  // Only periods with actual activity are returned; empty days / weeks / months between them are left out.
+  return [...m.keys()].sort().map((k) => m.get(k)!).filter((r) => SPEC.some(([col]) => r[col] > 0));
 }
 
 export function sumReport(rows: ReportRow[]): Record<Num, number> {
