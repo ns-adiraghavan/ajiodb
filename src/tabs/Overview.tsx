@@ -14,28 +14,34 @@ export const DEFINITIONS: [string, string][] = [
   ["Interested (SAM service)", "Shown as its own disposition and not counted as onboarding interest."],
   ["Connected / RNR / Not reachable", "From the Connectivity Status logged on the call."],
   ["Callbacks, Not interested", "Call outcomes after the interested rule above is applied (so a seller who later became interested is not also counted as a callback)."],
-  ["Total seller pool", "Unique Seller IDs on the pool list (Sheet7) plus any tracker sellers not on it."],
-  ["Allocated vs contacted", "Every tracker row has an agent and a call date, so both are equal today. They will diverge if the team adds allocated sellers that are not yet called."],
   ["Calling attempts", "The Attempted column; a called seller with no value is counted as 1 attempt."],
   ["Current stage", "As logged in the tracker. Where blank it is derived: no stage + interested = Onboarding WIP; no stage + open outcome (callback, RNR, unreachable, dropped call) = Outreach WIP. Stage counts are a current snapshot and are not date-filtered."],
   ["Pending onboarding", "Interested sellers who are not live, with the first missing step: registration, account activation, catalogue upload or go-live. Days pending run from the last completed milestone to the latest data date."],
 ];
 
-const SLOTS = ["pool", "allocated", "connected", "contacted", "notInterested", "registration", "callback", "activation", "upload", "liveOptions", "golive"] as const;
+// Tile order maps to the mosaic slots t1-t9 in styles.css. Every tile is always drawn, so a metric that is 0 today still shows and fills in once data arrives.
+const SLOTS = ["contacted", "notInterested", "connected", "callback", "activation", "registration", "upload", "liveOptions", "golive"] as const;
+const DISPOSITIONS = ["Interested for Onboarding", "Call Back Requested", "Not Interested", "RNR (No Response)", "Not Reachable / Switched Off", "Picked & Disconnected"];
+// Activity-chart lines: the first three always show; later milestones join the chart as soon as they have data in the selected period.
+const LINES: { key: "contacted" | "connected" | "interested" | "registrations" | "activations" | "uploads" | "goLive"; label: string; always?: boolean }[] = [
+  { key: "contacted", label: "Contacted", always: true }, { key: "connected", label: "Connected", always: true }, { key: "interested", label: "Interested", always: true },
+  { key: "registrations", label: "Registered" }, { key: "activations", label: "Account activated" }, { key: "uploads", label: "Catalogue uploaded" }, { key: "goLive", label: "Catalogue live" },
+];
 
-export default function Overview({ rows, win, grain, meta }: TabProps) {
+export default function Overview({ rows, win, grain }: TabProps) {
   const ui = useUi();
-  const k = useMemo(() => kpis(rows, win, meta.poolTotal), [rows, win, meta]);
+  const k = useMemo(() => kpis(rows, win), [rows, win]);
   const drill = (ev: EventKey, title?: string) => ui.openDrill(title ?? EVENTS[ev].label, list(rows, ev, win));
   const called = useMemo(() => list(rows, "contacted", win), [rows, win]);
-  const series = useMemo(() => report(rows, grain, win).map((r) => ({ label: r.label, Contacted: r.contacted, Connected: r.connected, Interested: r.interested })), [rows, grain, win]);
+  const rep = useMemo(() => report(rows, grain, win), [rows, grain, win]);
+  const lines = useMemo(() => LINES.filter((l) => l.always || rep.some((r) => r[l.key] > 0)), [rep]);
+  const series = useMemo(() => rep.map((r) => ({ label: r.label, ...Object.fromEntries(lines.map((l) => [l.label, r[l.key]])) })), [rep, lines]);
   const stages = useMemo(() => stageCounts(rows), [rows]);
   const fun = useMemo(() => funnel(rows, win), [rows, win]);
   const sub = (a: number, b: number, of: string) => (b ? `${pct(a / b)} of ${of}` : "");
   const niRows = called.filter((s) => s.disposition === "Not Interested");
   const [focus, setFocus] = useState<EventKey>("interested");
   const T: { ev: EventKey; label: string; hero: string; value: number; sub: string }[] = [
-    { ev: "allocated", label: "Sellers allocated", hero: "sellers allocated to the calling team", value: k.allocated, sub: sub(k.allocated, k.pool, "pool") },
     { ev: "contacted", label: "Sellers contacted", hero: "sellers contacted at least once", value: k.contacted, sub: `${num(k.attempts)} calling attempts` },
     { ev: "connected", label: "Connected sellers", hero: "sellers successfully connected", value: k.connected, sub: sub(k.connected, k.contacted, "contacted") },
     { ev: "interested", label: "Interested sellers", hero: "sellers are interested in selling on AJIO", value: k.interested, sub: sub(k.interested, k.connected, "connected") },
@@ -61,7 +67,6 @@ export default function Overview({ rows, win, grain, meta }: TabProps) {
           </div>
         </button>
         {SLOTS.map((sl, i) => {
-          if (sl === "pool") return <Kpi key={sl} slot={`t${i + 1} c-${sl}`} label="Total seller pool" value={num(k.pool)} sub="Unique sellers in the database" help="Unique Seller IDs on the pool list. Not affected by filters." />;
           if (sl === "liveOptions") return <Kpi key={sl} slot={`t${i + 1} c-${sl}`} label="Total live options" value={num(k.liveOptions)} sub="Across all live catalogues" />;
           // the selected metric moves to the big tile; Interested takes its place
           const t = T.find((x) => x.ev === (sl === focus ? "interested" : sl))!;
@@ -75,20 +80,20 @@ export default function Overview({ rows, win, grain, meta }: TabProps) {
           <Funnel stages={fun} onPick={(i) => drill(fun[i].key, fun[i].name)} />
         </Card>
         <Card title={`Activity by ${grain}`} sub="Calls, connections and new interest over time">
-          <TimeChart kind={grain === "day" ? "line" : "bar"} data={series} series={[{ key: "Contacted", label: "Contacted" }, { key: "Connected", label: "Connected" }, { key: "Interested", label: "Interested" }]} />
+          <TimeChart kind={grain === "day" ? "line" : "bar"} data={series} series={lines.map((l) => ({ key: l.label, label: l.label }))} />
         </Card>
       </div>
 
       <SectionTitle title="Call outcomes" sub="Among sellers called in the selected period" />
       <div className="grid g3">
         <Card title="Call disposition" sub="Final outcome of the call">
-          <HBars data={tally(called, (s) => s.disposition)} total={called.length} onPick={(n) => ui.openDrill(`Disposition: ${n}`, called.filter((s) => s.disposition === n))} />
+          <HBars data={tally(called, (s) => s.disposition, DISPOSITIONS, undefined, true)} total={called.length} onPick={(n) => ui.openDrill(`Disposition: ${n}`, called.filter((s) => s.disposition === n))} />
         </Card>
         <Card title="Not-interested reasons" sub={`${num(niRows.length)} sellers declined`}>
           <HBars data={tally(niRows, (s) => s.niReason, undefined, "Reason not logged")} onPick={(n) => ui.openDrill(`Not interested: ${n}`, niRows.filter((s) => (s.niReason ?? "Reason not logged") === n))} />
         </Card>
         <Card title="Existing on AJIO" sub="Whether the seller is already registered">
-          <HBars data={tally(called, (s) => s.existing, ["Yes", "No", "Yet to identify"])} onPick={(n) => ui.openDrill(`Existing on AJIO: ${n}`, called.filter((s) => s.existing === n))} />
+          <HBars data={tally(called, (s) => s.existing, ["Yes", "No", "Yet to identify"], undefined, true)} onPick={(n) => ui.openDrill(`Existing on AJIO: ${n}`, called.filter((s) => s.existing === n))} />
         </Card>
       </div>
 
