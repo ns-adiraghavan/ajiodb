@@ -3,7 +3,9 @@
 // "all reports use the same seller identification and calculation logic").
 //
 // Rules
-//  * Row unit  : one tracker row = one seller record (Seller IDs can repeat; see Data quality).
+//  * Row unit  : one seller record = Seller ID + brand. Repeated tracker rows of a seller are merged by the
+//                pipeline (scripts/ajio_build.py); a Seller ID used by several brands stays several sellers.
+//  * Meetings  : meetingScheduled() / meetingOn() - tracker meeting columns first, calendar date as fallback.
 //  * Event date: every metric is dated by its OWN activity date -
 //                calls by Date of calling, registrations by Registration Date, go-live by
 //                Catalogue Go-Live Date, and so on. Interested uses the Interested Date,
@@ -27,6 +29,18 @@ export function inWin(d: string | undefined | null, w: Win): boolean {
 export const interestedOn = (s: Seller) => s.interestedDate ?? (s.interested ? s.callDate : undefined);
 export const attemptsOf = (s: Seller) => s.attempts ?? (s.callDate ? 1 : 0);
 
+// ---------------------------------------------------------------- meeting / SCP (one rule for every tab)
+const sl = (v?: string | null) => (v ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+/** The tracker's own meeting columns are filled in: they decide, and the calendar is not consulted. */
+const trackerDecidesMeeting = (s: Seller) => !!s.meetingStatus || !!s.trackerMeetingDate;
+/** Meeting scheduled: tracker status Yes or a tracker meeting date; if both are blank, a calendar meeting date. */
+export const meetingScheduled = (s: Seller) =>
+  trackerDecidesMeeting(s) ? sl(s.meetingStatus) === "yes" || !!s.trackerMeetingDate : !!s.meetingDate;
+/** Date of the scheduled meeting (tracker date first, then the calendar's). */
+export const meetingOn = (s: Seller) => (meetingScheduled(s) ? s.trackerMeetingDate ?? s.meetingDate : undefined);
+/** SCP submitted: tracker Phase 2 = SCP Submitted; if Phase 2 is blank, calendar SCP = Done. */
+export const scpSubmitted = (s: Seller) => (s.phase2 ? sl(s.phase2) === "scpsubmitted" : s.scp === "Done");
+
 export type EventKey =
   | "contacted" | "connected" | "rnr" | "notReachable" | "callback" | "notInterested"
   | "interested" | "meeting" | "registration" | "activation" | "upload" | "golive";
@@ -41,7 +55,7 @@ export const EVENTS: Record<EventKey, EventDef> = {
   callback: { label: "Callbacks required", date: (s) => s.callDate, when: (s) => s.disposition === "Call Back Requested" },
   notInterested: { label: "Not interested sellers", date: (s) => s.callDate, when: (s) => s.disposition === "Not Interested" },
   interested: { label: "Interested sellers", date: interestedOn, when: (s) => !!s.interested },
-  meeting: { label: "Meetings scheduled", date: (s) => s.meetingDate, when: (s) => !!s.meetingDate },
+  meeting: { label: "Meetings scheduled", date: meetingOn, when: meetingScheduled },
   registration: { label: "Registrations completed", date: (s) => s.regDate, when: (s) => !!s.regDate },
   activation: { label: "Accounts activated", date: (s) => s.activationDate, when: (s) => !!s.activationDate },
   upload: { label: "Catalogues uploaded", date: (s) => s.uploadDate, when: (s) => !!s.uploadDate },
@@ -201,11 +215,85 @@ export function interestedBlock(rows: Seller[], win: Win) {
   return {
     sellers: P,
     total: P.length,
-    meetings: P.filter((s) => s.meetingDate),
-    pendingMeetings: P.filter((s) => !s.meetingDate),
+    meetings: P.filter(meetingScheduled),
+    pendingMeetings: P.filter((s) => !meetingScheduled(s)),
     registered: P.filter((s) => s.regDate),
-    scpDone: P.filter((s) => s.scp === "Done"),
-    scpPending: P.filter((s) => s.scp !== "Done"),
+    scpDone: P.filter(scpSubmitted),
+    scpPending: P.filter((s) => !scpSubmitted(s)),
+  };
+}
+
+// ---------------------------------------------------------------- interested funnel (branching)
+// Base = interested sellers in the window (same list as the Interested KPI). Every later split classifies
+// those same sellers, so each set of branches adds up to its parent exactly. Zero branches are kept here;
+// the UI hides them.
+export interface FunnelNode { key: string; label: string; sellers: Seller[]; children: FunnelNode[]; help?: string }
+
+export const NOT_SCHEDULED_REASONS = ["RNR", "Not interested", "Documents missing", "Call dropped", "Other", "Status blank", "Not in calendar"] as const;
+/** Why an interested seller has no meeting: the Interested Calendar "Status", with case / spelling variants grouped. */
+export function notScheduledReason(s: Seller): (typeof NOT_SCHEDULED_REASONS)[number] {
+  if (!s.calRows) return "Not in calendar";
+  const k = sl(s.calStatus);
+  if (!k) return "Status blank";
+  if (k.startsWith("rnr") || k.includes("ringnoresponse") || k.includes("noresponse")) return "RNR";
+  if (k.includes("notinterested")) return "Not interested";
+  if (k.includes("document") || k.includes("docs")) return "Documents missing";
+  if (k.includes("disconnect") || k.includes("calldrop") || k.includes("dropped")) return "Call dropped";
+  return "Other";
+}
+
+export const PHASE2_OUTCOMES = ["SCP Submitted", "Seller Did Not Join", "Tech Issue while SCP", "Seller Docs Incorrect/Missing"];
+export const NOT_YET_SUBMITTED = "Not yet submitted";
+/** Outcome of a scheduled meeting: tracker Phase 2; if blank, calendar SCP Done = SCP Submitted, else Not yet submitted. */
+export function scheduledOutcome(s: Seller): string {
+  if (s.phase2) return PHASE2_OUTCOMES.find((p) => sl(p) === sl(s.phase2)) ?? s.phase2;
+  return s.scp === "Done" ? "SCP Submitted" : NOT_YET_SUBMITTED;
+}
+
+/** Final Phase Status dropdown (full strings from the workbook's data validation), grouped. */
+export const FINAL_GROUPS: { group: string; statuses: string[] }[] = [
+  { group: "Approval", statuses: ["L1 & L2 Approval Pending", "L1 Approved - L2 Approval Pending", "L1 Rejected - Sent Back to Seller", "L2 Rejected - Sent Back to Seller", "Not Submitted", "Active"] },
+  { group: "Catalogue", statuses: ["Catalogue Pending with Seller", "Cataloge WIP", "Catalogue Tech Issue"] },
+  { group: "QC", statuses: ["Catalogue Uploaded (Auto-QC WIP)", "Auto-QC Rejected (Rework WIP)", "Catalogue Uploaded (Manual-QC WIP)", "All QCs Passed - System Processing"] },
+  { group: "Live", statuses: ["Options LIVE on AJIO"] },
+];
+export const FINAL_BLANK = "Final status not updated";
+const FINAL_LOOKUP = new Map(FINAL_GROUPS.flatMap((g) => g.statuses.map((st) => [sl(st), { group: g.group, status: st }] as const)));
+/** Group + exact dropdown string for a seller's Final Phase Status (unknown values: group "Other", shown as typed). */
+export function finalStatusOf(s: Seller): { group: string; status: string } {
+  if (!s.finalStatus) return { group: FINAL_BLANK, status: FINAL_BLANK };
+  return FINAL_LOOKUP.get(sl(s.finalStatus)) ?? { group: "Other", status: s.finalStatus };
+}
+
+function split(prefix: string, sellers: Seller[], pick: (s: Seller) => string, order: readonly string[]): FunnelNode[] {
+  const m = new Map<string, Seller[]>(order.map((o) => [o, []]));
+  for (const s of sellers) { const k = pick(s); if (!m.has(k)) m.set(k, []); m.get(k)!.push(s); }
+  const known = order.map((o) => [o, m.get(o)!] as const);
+  const extra = [...m].filter(([k]) => !order.includes(k)).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+  return [...known, ...extra].map(([label, ss]) => ({ key: `${prefix}:${label}`, label, sellers: ss, children: [] }));
+}
+
+export function interestFunnel(rows: Seller[], win: Win): FunnelNode {
+  const base = list(rows, "interested", win);
+  const scheduled = base.filter(meetingScheduled);
+  const notScheduled = base.filter((s) => !meetingScheduled(s));
+  const outcomes = split("out", scheduled, scheduledOutcome, [...PHASE2_OUTCOMES, NOT_YET_SUBMITTED]);
+  const submitted = outcomes.find((n) => n.label === "SCP Submitted")!;
+  // The final-status level exists only once the tracker's Final Phase Status is being filled in.
+  if (submitted.sellers.some((s) => s.finalStatus)) {
+    const groups = split("grp", submitted.sellers, (s) => finalStatusOf(s).group, [...FINAL_GROUPS.map((g) => g.group), "Other", FINAL_BLANK]);
+    for (const g of groups) {
+      const def = FINAL_GROUPS.find((x) => x.group === g.label);
+      if (def || g.label === "Other") g.children = split(`fin:${g.label}`, g.sellers, (s) => finalStatusOf(s).status, def?.statuses ?? []);
+    }
+    submitted.children = groups;
+  }
+  return {
+    key: "interested", label: "Interested", sellers: base,
+    children: [
+      { key: "scheduled", label: "Meeting scheduled", sellers: scheduled, children: outcomes, help: "Tracker Meeting Schedule Status = Yes or a tracker meeting date; if the tracker is blank, a meeting date on the Interested Calendar." },
+      { key: "notScheduled", label: "Not scheduled", sellers: notScheduled, children: split("ns", notScheduled, notScheduledReason, NOT_SCHEDULED_REASONS), help: "Reason from the Interested Calendar Status column." },
+    ],
   };
 }
 
@@ -267,7 +355,7 @@ export const activeFilterCount = (f: Filters) => (f.q.trim() ? 1 : 0) + FILTER_F
 /** Sellers with ANY dated activity inside the window (used by seller tables). Open window = everyone. */
 export function touched(rows: Seller[], win: Win): Seller[] {
   if (isOpen(win)) return rows;
-  return rows.filter((s) => [s.callDate, interestedOn(s), s.meetingDate, s.regDate, s.activationDate, s.uploadDate, s.goLiveDate].some((d) => inWin(d, win)));
+  return rows.filter((s) => [s.callDate, interestedOn(s), meetingOn(s), s.regDate, s.activationDate, s.uploadDate, s.goLiveDate].some((d) => inWin(d, win)));
 }
 
 export function dateBounds(rows: Seller[]): [string, string] | null {
