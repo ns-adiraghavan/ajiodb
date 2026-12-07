@@ -16,11 +16,13 @@ export default function Upload({ token, meta, who, onDone }: { token: string; me
   const [job, setJob] = useState<Pending | null>(null);
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  // Versions built before the one-record-per-seller rule have no `sellers` count; there every tracker row was a seller.
+  const liveSellers = meta ? meta.counts.sellers ?? meta.counts.trackerRows : undefined;
 
   async function pick(f: File | undefined) {
     if (!f) return;
     setFile(f); setCheck(null); setErr(""); setJob(null);
-    setCheck(await checkWorkbook(f, meta?.counts.trackerRows));
+    setCheck(await checkWorkbook(f, liveSellers));
   }
   async function publish() {
     if (!file || !check || check.errors.length) return;
@@ -51,11 +53,12 @@ export default function Upload({ token, meta, who, onDone }: { token: string; me
             <table className="t" style={{ marginTop: 10, maxWidth: 640 }}>
               <thead><tr><th style={{ cursor: "default" }}>Preview</th><th className="r" style={{ cursor: "default" }}>This file</th><th className="r" style={{ cursor: "default" }}>Live now</th></tr></thead>
               <tbody>
-                <tr><td>Seller rows (tracker)</td><td className="r num">{num(s.rows)}</td><td className="r num">{num(meta?.counts.trackerRows)}</td></tr>
+                <tr><td>Sellers (Seller ID + brand)</td><td className="r num">{num(s.sellers)}</td><td className="r num">{num(liveSellers)}</td></tr>
+                <tr><td>Tracker rows</td><td className="r num">{num(s.rows)}</td><td className="r num">{num(meta?.counts.trackerRows)}</td></tr>
                 <tr><td>Unique Seller IDs</td><td className="r num">{num(s.uniqueIds)}</td><td className="r num">{num(meta?.counts.uniqueIds)}</td></tr>
                 <tr><td>Calling dates</td><td className="r">{s.callRange ? `${fmtDate(s.callRange[0])} – ${fmtDate(s.callRange[1])}` : "–"}</td><td className="r">{meta?.callDateRange ? `${fmtDate(meta.callDateRange[0])} – ${fmtDate(meta.callDateRange[1])}` : "–"}</td></tr>
                 <tr><td>Interested calendar rows</td><td className="r num">{num(s.calendarRows)}</td><td className="r num">{num(meta?.counts.calendarRows)}</td></tr>
-                <tr><td>Sheet8 rows</td><td className="r num">{num(s.masterRows)}</td><td className="r num">{num(meta?.counts.masterRows)}</td></tr>
+                {(s.masterRows > 0 || (meta?.counts.masterRows ?? 0) > 0) && <tr><td>Sheet8 rows</td><td className="r num">{num(s.masterRows)}</td><td className="r num">{num(meta?.counts.masterRows)}</td></tr>}
               </tbody>
             </table>
             {check.warnings.map((w) => <div key={w} className="callout" style={{ marginTop: 8 }}>⚠ {w}</div>)}
@@ -70,7 +73,7 @@ export default function Upload({ token, meta, who, onDone }: { token: string; me
         {err && <div className="callout bad" style={{ marginTop: 12 }}>{err}</div>}
         {job && <Progress token={token} job={job} onDone={onDone} />}
       </Card>
-      {meta && <p className="muted" style={{ fontSize: 12 }}>Live now: <Tag>{meta.versionId}</Tag> from {meta.sourceFile ?? "workbook"} · {num(meta.counts.trackerRows)} sellers.</p>}
+      {meta && <p className="muted" style={{ fontSize: 12 }}>Live now: <Tag>{meta.versionId}</Tag> from {meta.sourceFile ?? "workbook"} · {num(liveSellers)} sellers.</p>}
     </div>
   );
 }
