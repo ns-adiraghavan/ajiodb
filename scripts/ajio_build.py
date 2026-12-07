@@ -4,8 +4,11 @@ AJIO x Netscribes - Seller Pool dashboard: workbook -> clean, joined seller rows
 Pure functions, no file output. `pipeline.py` writes the JSON and handles versions.
 
 Rules (see docs/BUILD_PLAN.md):
-  * One row per Seller Pool Tracker row that has a Netscribes Seller ID.
-  * Interested Calendar + Sheet8 are joined on Seller ID (brand-matched when an ID repeats).
+  * One row per seller = Netscribes Seller ID + brand (slug). Repeated tracker rows of a seller are merged:
+    latest Date of calling wins, blanks filled from earlier rows, attempts = max, interested if any row is,
+    earliest Interested Date. Key stays "<id>|<brand slug>".
+  * Interested Calendar + Sheet8 rows are joined on Seller ID and brand-matched (exact / contains / small typo);
+    several calendar rows of one seller are merged (see merge_calendar_rows).
     Tracker wins on overlaps; the other sheets only fill blanks. Conflicts are reported.
   * Nothing is fabricated: missing stays missing.  KPIs are NOT computed here - the browser
     computes every KPI from these rows (src/data/metrics.ts).
@@ -139,7 +142,27 @@ STAGE = {slug(s): s for s in STAGES}
 STAGE["cataloguegolive"] = "Catalogue Go-Live"
 STAGE["golive"] = "Catalogue Go-Live"
 PRIORITY = {"high": "High", "medium": "Medium", "low": "Low"}
-SCP = {"done": "Done", "pending": "Pending"}
+SCP = {"done": "Done", "wip": "WIP", "pending": "Pending", "no": "No"}
+SCP_RANK = {"Done": 4, "WIP": 3, "Pending": 2, "No": 1}  # most advanced wins when calendar rows are merged
+YES_NO = {"yes": "Yes", "no": "No"}
+# Full dropdown strings, taken from the workbook's data validation (Seller Pool Tracker).
+PHASE2_VALUES = ["SCP Submitted", "Seller Did Not Join", "Tech Issue while SCP", "Seller Docs Incorrect/Missing"]
+PHASE2 = {slug(v): v for v in PHASE2_VALUES}
+FINAL_VALUES = [
+    "L1 & L2 Approval Pending", "L1 Approved - L2 Approval Pending", "L1 Rejected - Sent Back to Seller",
+    "L2 Rejected - Sent Back to Seller", "Not Submitted", "Active", "Catalogue Pending with Seller", "Cataloge WIP",
+    "Catalogue Uploaded (Auto-QC WIP)", "Auto-QC Rejected (Rework WIP)", "Catalogue Uploaded (Manual-QC WIP)",
+    "Catalogue Tech Issue", "All QCs Passed - System Processing", "Options LIVE on AJIO",
+]
+FINAL = {slug(v): v for v in FINAL_VALUES}
+FINAL.update({  # short forms / spelling variants
+    "l1rejected*": "L1 Rejected - Sent Back to Seller", "l2rejected*": "L2 Rejected - Sent Back to Seller",
+    "cataloguewip": "Cataloge WIP", "catalogwip": "Cataloge WIP",
+    "autoqcwip": "Catalogue Uploaded (Auto-QC WIP)", "catalogueuploadedautoqc*": "Catalogue Uploaded (Auto-QC WIP)",
+    "manualqcwip": "Catalogue Uploaded (Manual-QC WIP)", "catalogueuploadedmanualqc*": "Catalogue Uploaded (Manual-QC WIP)",
+    "autoqcrejected*": "Auto-QC Rejected (Rework WIP)", "allqcspassed*": "All QCs Passed - System Processing",
+    "optionsliveonajio*": "Options LIVE on AJIO",
+})
 OPEN_OUTCOMES = {"Call Back Requested", "RNR (No Response)", "Not Reachable / Switched Off", "Picked & Disconnected"}
 
 # --------------------------------------------------------------------------- reading
@@ -166,6 +189,11 @@ def _read_table(xl, sheet, spec: dict, id_header: str):
             break
     if hdr_idx is None:
         raise WorkbookError(f'Sheet "{sheet}": could not find the header row (a column called "Netscribes Seller ID").')
+    alias = {}
+    for k, v in spec.items():
+        alias[k] = k
+        for a in v.get("aliases", []):
+            alias[a] = k
     seen = Counter()
     cols = {}
     for j, c in enumerate(raw.iloc[hdr_idx].tolist()):
@@ -174,7 +202,8 @@ def _read_table(xl, sheet, spec: dict, id_header: str):
         n = norm_header(c)
         seen[n] += 1
         key = n if seen[n] == 1 else f"{n}#{seen[n]}"
-        if key in spec:
+        key = alias.get(key, key)
+        if key in spec and spec[key]["field"] not in cols.values():
             cols[j] = spec[key]["field"]
     missing = [k for k, v in spec.items() if v.get("required") and v["field"] not in cols.values()]
     rows = []
@@ -208,7 +237,11 @@ def _coerce(rec: dict, spec: dict, issues: list, ctx: str):
 
 
 def read_workbook(path: str | Path):
-    xl = pd.ExcelFile(path)
+    with pd.ExcelFile(path) as xl:  # close the file handle (Windows keeps it locked otherwise)
+        return _read_workbook(xl)
+
+
+def _read_workbook(xl: pd.ExcelFile):
     found = {}
     errors = []
     for key, sh in SCHEMA["sheets"].items():
@@ -223,7 +256,13 @@ def read_workbook(path: str | Path):
         if not found.get(key):
             out[key] = []
             continue
-        rows, _, missing, _cols = _read_table(xl, found[key], SCHEMA[key], SCHEMA["idHeader"])
+        try:
+            rows, _, missing, _cols = _read_table(xl, found[key], SCHEMA[key], SCHEMA["idHeader"])
+        except WorkbookError:
+            if SCHEMA["sheets"][key]["required"]:
+                raise
+            out[key] = []  # an optional sheet without a Seller ID header is treated as absent
+            continue
         if missing and SCHEMA["sheets"][key]["required"]:
             labels = ", ".join(f'"{m}"' for m in missing)
             raise WorkbookError(f'Sheet "{found[key]}" is missing required column(s): {labels}')
@@ -241,7 +280,68 @@ ROW_FIELDS = [
     "margin", "priceBracket", "commission", "stage", "stageSource", "priority", "remarks",
     "interestedDate", "regDate", "activationDate", "uploadDate", "goLiveDate", "liveOptions",
     "meetingDate", "meetingTime", "meetLink", "calConnectivity", "scp", "calRemark", "flags",
+    "meetingStatus", "trackerMeetingDate", "phase2", "finalStatus", "calStatus", "calRows", "mergedRows",
 ]
+
+
+def same_brand_score(a, b) -> int:
+    """Existing brand matching, as a score: 3 exact (slug), 2 one contains the other, 1 small typo, 0 no match."""
+    a, b = slug(a or ""), slug(b or "")
+    if not (a and b):
+        return 0
+    if a == b:
+        return 3
+    if min(len(a), len(b)) >= 5 and (a in b or b in a):
+        return 2
+    return 1 if SequenceMatcher(None, a, b).ratio() >= 0.85 else 0  # tolerate small typos, e.g. "Jacke" vs "Jack"
+
+
+def merge_tracker_rows(group):
+    """group: [(sheet_index, row)] of one seller (same Seller ID + brand slug).
+    The row with the latest Date of calling wins; its blanks are filled from earlier rows (rows without a
+    call date count as oldest, sheet order breaks ties). Attempts = max; Interested Date = earliest."""
+    if len(group) == 1:
+        return dict(group[0][1])
+    ordered = sorted(group, key=lambda x: (x[1].get("callDate") or "", x[0]))
+    t = {}
+    for _, r in ordered:
+        for f, v in r.items():
+            if v is not None:
+                t[f] = v
+    atts = [r["attempts"] for _, r in group if r.get("attempts") is not None]
+    t["attempts"] = max(atts) if atts else None
+    ids = [r["interestedDate"] for _, r in group if r.get("interestedDate")]
+    t["interestedDate"] = min(ids) if ids else None
+    return t
+
+
+def merge_calendar_rows(group, unmapped):
+    """group: [(sheet_index, row)] of one seller, in sheet order (later row = later entry).
+    SCP: most advanced (Done > WIP > Pending > No > blank). Registration Done Date: earliest.
+    Meeting Schedule Date: latest (time / Meet link taken from that row when present).
+    Every other field: latest non-blank."""
+    ordered = sorted(group, key=lambda x: x[0])
+    c = {}
+    for _, r in ordered:
+        for f, v in r.items():
+            if v is not None:
+                c[f] = v
+    scps = [_canon(SCP, r.get("scp"), unmapped, "SCP Submission Status") for _, r in ordered]
+    scps = [s for s in scps if s]
+    c["scp"] = max(scps, key=lambda s: (SCP_RANK.get(s, 0.5), 0)) if scps else None
+    regs = [r["regDate"] for _, r in ordered if r.get("regDate")]
+    c["regDate"] = min(regs) if regs else None
+    dated = [r for _, r in ordered if r.get("meetingDate")]
+    if dated:
+        last = max(dated, key=lambda r: r["meetingDate"])  # max keeps the first of equal dates; prefer the later row
+        last = [r for r in dated if r["meetingDate"] == last["meetingDate"]][-1]
+        c["meetingDate"] = last["meetingDate"]
+        for f in ("meetingTime", "meetLink"):
+            if last.get(f):
+                c[f] = last[f]
+    else:
+        c["meetingDate"] = None
+    return c
 
 
 def build(path: str | Path) -> dict:
@@ -254,65 +354,57 @@ def build(path: str | Path) -> dict:
             dq.append({"code": code, "severity": severity, "title": title, "detail": detail,
                        "count": len(items), "rows": items[:60]})
 
-    tracker = wb["tracker"]
-    # ---- ids / keys
-    id_counts = Counter(r["id"] for r in tracker)
-    used_keys = Counter()
-    for r in tracker:
-        k = f'{r["id"]}|{slug(r.get("brand") or "")}'
-        used_keys[k] += 1
-        r["key"] = k if used_keys[k] == 1 else f"{k}#{used_keys[k]}"
+    # ---- one record per seller: Seller ID + slug(brand). Repeated tracker rows of a seller are merged.
+    groups: dict[str, list] = {}
+    for i, r in enumerate(wb["tracker"]):
+        groups.setdefault(f'{r["id"]}|{slug(r.get("brand") or "")}', []).append((i, r))
+    tracker, merged_tracker = [], []
+    for k, grp in groups.items():
+        t = merge_tracker_rows(grp)
+        t["key"] = k  # same key format as before; merged repeats get no '#2' suffix
+        t["mergedRows"] = len(grp) if len(grp) > 1 else None
+        # interested if ANY of the seller's rows is interested (dated, or logged as Interested for Onboarding)
+        t["anyInterested"] = any(r.get("interestedDate") or slug(r.get("disposition") or "") == "interestedforonboarding" for _, r in grp)
+        tracker.append(t)
+        if len(grp) > 1:
+            calls = sorted({r.get("callDate") or "no date" for _, r in grp})
+            merged_tracker.append({"key": k, "id": t["id"], "brand": t.get("brand"),
+                                   "detail": f'{len(grp)} tracker rows merged (calls: {", ".join(calls)})'})
 
-    # ---- index secondary sheets
-    def index(rows):
-        d = defaultdict(list)
-        for r in rows:
-            d[r["id"]].append(r)
-        return d
-
-    cal_idx, mst_idx = index(wb["calendar"]), index(wb["master"])
+    id_counts = Counter(t["id"] for t in tracker)  # sellers (brands) per Seller ID
     tracker_ids = set(id_counts)
+    by_id = defaultdict(list)
+    for n, t in enumerate(tracker):
+        by_id[t["id"]].append((n, t))
 
-    def pick(cands, brand, brand_fields):
-        """Pick the matching row among candidates sharing an ID."""
-        if not cands:
-            return None
-        if len(cands) == 1:
-            only = cands[0]
-            # a repeated tracker ID must not silently attach to a differently-named row
-            return only
-        b = slug(brand or "")
-        for c in cands:
-            if any(slug(c.get(f) or "") == b for f in brand_fields):
-                return c
-        return None
+    # ---- secondary sheets: each row goes to the seller with the same ID whose brand matches best (existing brand
+    # matching: exact, contains, small typo). A row whose brand matches no seller of that ID is not used, so an ID
+    # typo cannot pull another brand's dates, stage or contact details onto a seller. Unused rows are reported.
+    def assign(sheet_rows):
+        out, used = defaultdict(list), set()
+        for ci, c in enumerate(sheet_rows):
+            best = max(((same_brand_score(c.get("brand"), t.get("brand")), -n, t["key"]) for n, t in by_id.get(c["id"], [])), default=None)
+            if best and best[0] > 0:
+                out[best[2]].append((ci, c))
+                used.add(ci)
+        return out, used
+
+    cal_for, cal_used = assign(wb["calendar"])
+    mst_for, mst_used = assign(wb["master"])
+    merged_calendar = []
 
     rows, pii = [], {}
     conflicts = defaultdict(list)
-    cal_used, mst_used = set(), set()
     for t in tracker:
         brand = t.get("brand")
         shared = id_counts[t["id"]] > 1
-        cal = pick(cal_idx.get(t["id"], []), brand, ["brand"])
-        mst = pick(mst_idx.get(t["id"], []), brand, ["brand"])
-        # A secondary row (Calendar / Sheet8) is only trusted when its brand matches the tracker brand, for every ID,
-        # so an ID typo cannot pull another brand's Interested Date, stage or contact details onto this seller.
-        # Rows that are dropped here are listed in the data-quality report as unmatched.
-        def same_brand(other):
-            a, b = slug(other.get("brand") or ""), slug(brand or "")
-            if not (a and b):
-                return False
-            if a == b or (min(len(a), len(b)) >= 5 and (a in b or b in a)):
-                return True
-            return SequenceMatcher(None, a, b).ratio() >= 0.85  # tolerate small typos, e.g. "Jacke" vs "Jack"
-        if cal and not same_brand(cal):
-            cal = None
-        if mst and not same_brand(mst):
-            mst = None
-        if cal:
-            cal_used.add(id(cal))
-        if mst:
-            mst_used.add(id(mst))
+        cal_rows = cal_for.get(t["key"], [])
+        cal = merge_calendar_rows(cal_rows, unmapped) if cal_rows else None
+        if len(cal_rows) > 1:
+            merged_calendar.append({"key": t["key"], "id": t["id"], "brand": brand,
+                                    "detail": f'{len(cal_rows)} calendar rows merged (SCP: {cal.get("scp") or "blank"}, meeting: {cal.get("meetingDate") or "none"})'})
+        mst_rows = mst_for.get(t["key"], [])
+        mst = merge_calendar_rows(mst_rows, Counter()) if mst_rows else None  # Sheet8: latest non-blank per field
 
         o = {"id": t["id"], "key": t["key"], "brand": brand}
         for f in ("sellerName", "agent", "callDate", "attempts", "agentRemark", "leadType", "commission", "attempts"):
@@ -359,11 +451,19 @@ def build(path: str | Path) -> dict:
         o["meetingTime"] = cal.get("meetingTime") if cal else None
         o["meetLink"] = cal.get("meetLink") if cal else None
         o["calConnectivity"] = _canon(CONNECTIVITY, cal.get("calConnectivity"), unmapped, "Calendar connectivity") if cal else None
-        o["scp"] = _canon(SCP, cal.get("scp"), unmapped, "SCP Submission Status") if cal else None
+        o["scp"] = cal.get("scp") if cal else None  # already canonical (merge_calendar_rows)
         o["calRemark"] = cal.get("calRemark") if cal else None
+        o["calStatus"] = cal.get("calStatus") if cal else None
+        o["calRows"] = len(cal_rows) or None
+        o["mergedRows"] = t.get("mergedRows")
+        # ---- tracker meeting / post-meeting columns (newer workbooks)
+        o["meetingStatus"] = _canon(YES_NO, t.get("meetingStatus"), unmapped, "Meeting Schedule Status")
+        o["trackerMeetingDate"] = t.get("trackerMeetingDate")
+        o["phase2"] = _canon(PHASE2, t.get("phase2"), unmapped, "Seller Status - After Schedule Meet (Phase 2)")
+        o["finalStatus"] = _canon(FINAL, t.get("finalStatus"), unmapped, "Final Phase Status")
 
         # ---- reconciliation: ONE definition of "interested" used by every tab
-        interested = bool(o["interestedDate"]) or logged == "Interested for Onboarding"
+        interested = bool(o["interestedDate"]) or logged == "Interested for Onboarding" or t.get("anyInterested", False)
         o["interested"] = interested
         o["disposition"] = "Interested for Onboarding" if interested else logged
 
@@ -384,7 +484,7 @@ def build(path: str | Path) -> dict:
         flags = []
         if shared:
             flags.append("dupId")
-        if o["interestedDate"] and logged != "Interested for Onboarding":
+        if interested and logged != "Interested for Onboarding":
             flags.append("dispConflict")
         o["flags"] = flags or None
         rows.append({k: o.get(k) for k in ROW_FIELDS})
@@ -405,30 +505,35 @@ def build(path: str | Path) -> dict:
 
     shared_ids = [i for i, n in id_counts.items() if n > 1]
     add("dup_id", "warn", "Seller ID shared by more than one brand",
-        "Each tracker row is counted as its own seller. Ask the team to give each brand a unique Netscribes Seller ID.",
-        items([r for r in rows if r["id"] in shared_ids], lambda r: f'ID {r["id"]} appears {id_counts[r["id"]]} times'))
-    add("disp_conflict", "warn", "Interested Date present but logged disposition is different",
-        "Counted as Interested (the dated milestone wins). The logged disposition is kept on the seller record.",
+        "Each Seller ID + brand is counted as its own seller. Ask the team to give each brand a unique Netscribes Seller ID.",
+        items([r for r in rows if r["id"] in shared_ids], lambda r: f'ID {r["id"]} is used by {id_counts[r["id"]]} brands'))
+    add("merged_tracker", "info", "Seller listed on more than one tracker row (merged)",
+        "One seller record per Seller ID + brand: the row with the latest Date of calling wins, blanks are filled from earlier rows, "
+        "attempts = highest, Interested if any row is interested, earliest Interested Date kept.", merged_tracker)
+    add("merged_calendar", "info", "Seller listed on more than one Interested Calendar row (merged)",
+        "SCP takes the most advanced value (Done > WIP > Pending > No), earliest Registration Done Date, latest Meeting Schedule Date; "
+        "other fields from the latest non-blank row.", merged_calendar)
+    add("disp_conflict", "warn", "Counted as Interested but the latest logged disposition is different",
+        "Counted as Interested (an Interested Date, or an earlier tracker row logged as Interested). The latest logged disposition is kept on the seller record.",
         items([r for r in rows if "dispConflict" in (r.get("flags") or [])],
-              lambda r: f'Logged: {r.get("dispositionLogged")} | Interested Date: {r.get("interestedDate")}'))
+              lambda r: f'Logged: {r.get("dispositionLogged")} | Interested Date: {r.get("interestedDate") or "blank"}'))
     add("interested_no_date", "info", "Disposition is Interested but Interested Date is blank",
         "Counted as Interested; the call date is used as the interest date in date-wise views.",
         items([r for r in rows if r.get("interested") and not r.get("interestedDate")], lambda r: f'Called {r.get("callDate")}'))
     add("sam", "info", "Interested for SAM service",
         "Shown as its own disposition and not counted as onboarding interest.",
         items([r for r in rows if r.get("disposition") == "Interested (SAM service)"], lambda r: r.get("agentRemark") or ""))
-    cal_orphans = [r for r in wb["calendar"] if id(r) not in cal_used]
+    cal_orphans = [r for i, r in enumerate(wb["calendar"]) if i not in cal_used]
     add("calendar_unmatched", "warn", "Interested Calendar rows that do not match a tracker seller",
         "Not shown in any seller view. Check the Seller ID / brand on the calendar sheet.",
         [{"key": r["id"], "id": r["id"], "brand": r.get("brand"), "detail": "No tracker row with this ID and brand"} for r in cal_orphans])
-    mst_orphans = [r for r in wb["master"] if id(r) not in mst_used]
+    mst_orphans = [r for i, r in enumerate(wb["master"]) if i not in mst_used]
     add("master_unmatched", "warn", "Sheet8 rows that do not match a tracker seller",
         "Not shown in any seller view. Check the Seller ID / seller name on Sheet8.",
         [{"key": r["id"], "id": r["id"], "brand": r.get("brand") or r.get("compBrand"), "detail": "No tracker row with this ID and brand"} for r in mst_orphans])
-    cal_ids = {r["id"] for r in wb["calendar"]}
     add("interested_not_in_calendar", "info", "Interested sellers missing from the Interested Calendar",
-        "Counted as meeting pending and SCP pending.",
-        items([r for r in rows if r.get("interested") and r["id"] not in cal_ids]))
+        "Counted as meeting pending and SCP pending (unless the tracker's own meeting columns say otherwise).",
+        items([r for r in rows if r.get("interested") and not r.get("calRows")]))
     for f, label in (("category", "Category"), ("competitor", "Competitor platform"), ("compCatalog", "Competitor catalogue size"),
                      ("compInventory", "Competitor inventory"), ("stage", "Current stage"), ("interestedDate", "Interested date"), ("regDate", "Registration date")):
         add(f"conflict_{f}", "info", f"{label}: Tracker and other sheets disagree",
@@ -455,7 +560,7 @@ def build(path: str | Path) -> dict:
     add("missing_call_fields", "warn", "Tracker rows missing agent or call date", "Excluded from agent and date-wise views where blank.",
         items([r for r in rows if not r.get("agent") or not r.get("callDate")]))
     dup_brand = Counter(slug(r.get("brand") or "") for r in rows)
-    add("dup_brand", "info", "Same brand name appears on more than one row", "Check these are different sellers.",
+    add("dup_brand", "info", "Same brand name appears under more than one Seller ID", "Check these are different sellers.",
         items([r for r in rows if dup_brand[slug(r.get("brand") or "")] > 1]))
     add("bad_values", "warn", "Cells that could not be read as a date or number", "Treated as blank.",
         [{"key": c, "id": c, "brand": None, "detail": f"{f}: '{v}'"} for c, f, v in wb["bad_values"]])
@@ -475,7 +580,7 @@ def build(path: str | Path) -> dict:
         "callDateRange": [min(r["callDate"] for r in rows if r.get("callDate")), max(r["callDate"] for r in rows if r.get("callDate"))] if any(r.get("callDate") for r in rows) else None,
         "poolTotal": pool_total,
         "poolSheet": bool(wb["pool"]),
-        "counts": {"trackerRows": len(rows), "uniqueIds": len(tracker_ids), "calendarRows": len(wb["calendar"]), "masterRows": len(wb["master"]),
+        "counts": {"sellers": len(rows), "trackerRows": len(wb["tracker"]), "mergedSellers": len(merged_tracker), "uniqueIds": len(tracker_ids), "calendarRows": len(wb["calendar"]), "masterRows": len(wb["master"]),
                    "interested": sum(1 for r in rows if r.get("interested"))},
         "sheets": wb["sheets"],
     }
