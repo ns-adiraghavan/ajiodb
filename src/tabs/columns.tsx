@@ -3,7 +3,7 @@ import type { Ui } from "../components/UiContext";
 import { Tag } from "../components/ui";
 import { fmtDate } from "../lib/format";
 import type { Seller } from "../data/types";
-import { interestedOn, type Win, type Grain, type Filters } from "../data/metrics";
+import { interestedOn, meetingOn, type Win, type Grain, type Filters } from "../data/metrics";
 import type { Meta } from "../data/types";
 
 export interface TabProps { rows: Seller[]; allRows: Seller[]; win: Win; grain: Grain; meta: Meta; filters: Filters }
@@ -42,13 +42,16 @@ export function sellerColumns(ui: Ui) {
     uploadDate: d((s) => s.uploadDate, "uploadDate", "Catalogue upload date"),
     goLiveDate: d((s) => s.goLiveDate, "goLiveDate", "Catalogue go-live date"),
     liveOptions: t("liveOptions", "Live options", (s) => s.liveOptions, { align: "r" }),
-    meetingDate: d((s) => s.meetingDate, "meetingDate", "Meeting date"),
+    meetingDate: d(meetingOn, "meetingDate", "Meeting date"),
     meetingTime: t("meetingTime", "Meeting time", (s) => s.meetingTime),
     meetLink: t("meetLink", "Google Meet", (s) => s.meetLink, { render: (s) => (s.meetLink && /^https?:/i.test(s.meetLink) ? <a href={s.meetLink} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Join</a> : <>{s.meetLink ?? <span className="muted">–</span>}</>) }),
     calConnectivity: t("calConnectivity", "Meeting-call connectivity", (s) => s.calConnectivity),
     scp: t("scp", "SCP submission", (s) => s.scp, { render: (s) => <Tag tone={s.scp === "Done" ? "good" : "warn"}>{s.scp ?? "Pending"}</Tag> }),
     remarks: t("remarks", "Remarks / BU lead comments", (s) => s.remarks, { render: (s) => <span className="clamp" title={s.remarks}>{s.remarks ?? "–"}</span> }),
     calRemark: t("calRemark", "Calendar remark", (s) => s.calRemark),
+    calStatus: t("calStatus", "Calendar status", (s) => s.calStatus),
+    phase2: t("phase2", "After meeting (Phase 2)", (s) => s.phase2, { render: (s) => (s.phase2 ? <Tag tone={s.phase2 === "SCP Submitted" ? "good" : "warn"}>{s.phase2}</Tag> : <span className="muted">–</span>) }),
+    finalStatus: t("finalStatus", "Final phase status", (s) => s.finalStatus, { render: (s) => (s.finalStatus ? <Tag tone={s.finalStatus === "Options LIVE on AJIO" ? "good" : "blue"}>{s.finalStatus}</Tag> : <span className="muted">–</span>) }),
     compLink: t("compLink", "Competitor link", (s) => s.compLink, { render: (s) => (s.compLink ? <a href={s.compLink} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Open ↗</a> : <span className="muted">–</span>) }),
   };
 }
