@@ -1,5 +1,5 @@
 {
-  "_comment": "Shared by scripts/ajio_build.py (pipeline) and src/lib/excel.ts (browser upload validation). Headers are matched after normalisation: first line only, lower-cased, whitespace collapsed. A repeated header gets a '#2' suffix (Tracker has two 'Brand Name' columns: the first is the seller's store handle, the second is the brand name on the competitor platform).",
+  "_comment": "Shared by scripts/ajio_build.py (pipeline) and src/lib/excel.ts (browser upload validation). Headers are matched after normalisation: first line only, lower-cased, whitespace collapsed. A repeated header gets a '#2' suffix (Tracker has two 'Brand Name' columns: the first is the seller's store handle, the second is the brand name on the competitor platform). 'aliases' lists other spellings of the same column (newer workbook headers); the key is the original header so older versions still restore. Sheet7 / Sheet8 are optional: without Sheet7 the pool total is the number of unique Seller IDs.",
   "sheets": {
     "tracker":  { "names": ["Seller Pool Tracker"], "required": true,  "label": "Seller Pool Tracker" },
     "calendar": { "names": ["Interested Calendar Sheet"], "required": true,  "label": "Interested Calendar Sheet" },
@@ -16,7 +16,7 @@
     "mode of calling": { "field": "mode" },
     "attempted": { "field": "attempts", "type": "num" },
     "connectivity status": { "field": "connectivity", "required": true },
-    "call disposition": { "field": "disposition", "required": true },
+    "call disposition": { "field": "disposition", "required": true, "aliases": ["call disposition (phase 1)"] },
     "interested level": { "field": "level" },
     "not interested reasons": { "field": "niReason" },
     "existing on ajio": { "field": "existing" },
@@ -31,8 +31,8 @@
     "brand name#2": { "field": "compBrand" },
     "competitor platform": { "field": "competitor" },
     "competitor link": { "field": "compLink" },
-    "competitor catalog size(option count)": { "field": "compCatalog", "type": "num" },
-    "competitor inventory(per option)": { "field": "compInventory", "type": "num" },
+    "competitor catalog size(option count)": { "field": "compCatalog", "type": "num", "aliases": ["competitor catalog size (option count)"] },
+    "competitor inventory(per option)": { "field": "compInventory", "type": "num", "aliases": ["competitor inventory (per option)"] },
     "ajio inventory": { "field": "ajioInventory", "type": "num" },
     "current stage": { "field": "stage", "required": true },
     "priority": { "field": "priority" },
@@ -42,7 +42,11 @@
     "account activation date": { "field": "activationDate", "required": true, "type": "date" },
     "catalogue upload date": { "field": "uploadDate", "required": true, "type": "date" },
     "catalogue go-live date": { "field": "goLiveDate", "required": true, "type": "date" },
-    "live option count": { "field": "liveOptions", "required": true, "type": "num" }
+    "live option count": { "field": "liveOptions", "required": true, "type": "num" },
+    "meeting schedule status": { "field": "meetingStatus" },
+    "meeting schedule date": { "field": "trackerMeetingDate", "type": "date" },
+    "seller status - after schedule meet (phase 2)": { "field": "phase2" },
+    "final phase status": { "field": "finalStatus" }
   },
   "calendar": {
     "netscribes seller id": { "field": "id", "required": true },
@@ -54,7 +58,8 @@
     "connectivity status": { "field": "calConnectivity" },
     "registration done date": { "field": "regDate", "type": "date" },
     "scp submission status": { "field": "scp" },
-    "remark": { "field": "calRemark" }
+    "remark": { "field": "calRemark" },
+    "status": { "field": "calStatus" }
   },
   "master": {
     "netscribes seller id": { "field": "id", "required": true },
@@ -67,8 +72,8 @@
     "listing price bracket": { "field": "priceBracket" },
     "competitor platform": { "field": "competitor" },
     "competitor link": { "field": "compLink" },
-    "competitor catalog size(option count)": { "field": "compCatalog", "type": "num" },
-    "competitor inventory(per option)": { "field": "compInventory", "type": "num" },
+    "competitor catalog size(option count)": { "field": "compCatalog", "type": "num", "aliases": ["competitor catalog size (option count)"] },
+    "competitor inventory(per option)": { "field": "compInventory", "type": "num", "aliases": ["competitor inventory (per option)"] },
     "ajio inventory": { "field": "ajioInventory", "type": "num" },
     "current stage": { "field": "stage" },
     "priority": { "field": "priority" },
