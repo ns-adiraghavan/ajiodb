@@ -43,6 +43,20 @@ export interface Seller {
   scp?: string;
   calRemark?: string;
   flags?: string[];
+  /** Tracker "Meeting Schedule Status" (Yes / No). */
+  meetingStatus?: string;
+  /** Tracker "Meeting Schedule Date" (meetingDate is the Interested Calendar's). */
+  trackerMeetingDate?: string;
+  /** Tracker "Seller Status - After Schedule Meet (Phase 2)". */
+  phase2?: string;
+  /** Tracker "Final Phase Status". */
+  finalStatus?: string;
+  /** Interested Calendar "Status". */
+  calStatus?: string;
+  /** Number of Interested Calendar rows matched to this seller (absent = not in the calendar). */
+  calRows?: number;
+  /** Number of tracker rows merged into this seller (absent = one row). */
+  mergedRows?: number;
 }
 
 export interface Contact { email?: string; phone?: string; altPhone?: string }
@@ -54,7 +68,8 @@ export interface Meta {
   callDateRange: [string, string] | null;
   poolTotal: number;
   poolSheet: boolean;
-  counts: { trackerRows: number; uniqueIds: number; calendarRows: number; masterRows: number; interested: number };
+  /** sellers / mergedSellers are absent in versions built before tracker rows were merged per seller. */
+  counts: { sellers?: number; trackerRows: number; mergedSellers?: number; uniqueIds: number; calendarRows: number; masterRows: number; interested: number };
   sourceFile?: string;
   uploadedBy?: string | null;
 }
