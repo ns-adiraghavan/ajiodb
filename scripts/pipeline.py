@@ -44,8 +44,11 @@ LABELS = {
     "activationDate": "Account activation date", "uploadDate": "Catalogue upload date", "goLiveDate": "Catalogue go-live date",
     "liveOptions": "Live options", "meetingDate": "Meeting date", "meetingTime": "Meeting time", "meetLink": "Google Meet",
     "scp": "SCP submission", "calConnectivity": "Calendar connectivity", "calRemark": "Calendar remark", "id": "Seller ID",
+    "meetingStatus": "Meeting schedule status", "trackerMeetingDate": "Meeting date (tracker)",
+    "phase2": "Seller status after meeting (Phase 2)", "finalStatus": "Final phase status", "calStatus": "Calendar status",
 }
-SKIP_DIFF = {"key", "flags", "stageSource", "id", "disposition", "interested"}  # derived fields are not diffed; the logged value is
+# derived fields are not diffed; the logged value is
+SKIP_DIFF = {"key", "flags", "stageSource", "id", "disposition", "interested", "calRows", "mergedRows"}
 
 
 def now_iso() -> str:
