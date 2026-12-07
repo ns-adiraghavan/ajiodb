@@ -3,7 +3,7 @@ import DataTable from "./DataTable";
 import { useUi } from "./UiContext";
 import { Tag } from "./ui";
 import { sellerColumns } from "../tabs/columns";
-import { interestedOn } from "../data/metrics";
+import { interestedOn, meetingOn, meetingScheduled, scpSubmitted } from "../data/metrics";
 import type { Seller } from "../data/types";
 import { fmtDate, val } from "../lib/format";
 
@@ -46,9 +46,10 @@ export function SellerModal({ s, onClose }: { s: Seller; onClose: () => void }) 
   if (s.interested) {
     steps.push(
       { t: "Interested", d: interestedOn(s), state: "done" },
-      { t: "Meeting", d: s.meetingDate, state: s.meetingDate ? "done" : "pending", note: [s.meetingTime && `Time: ${s.meetingTime}`, s.meetLink && `Google Meet: ${s.meetLink}`, s.calRemark].filter(Boolean).join(" · ") || (s.meetingDate ? "" : "Not scheduled yet") },
+      { t: "Meeting", d: meetingOn(s), state: meetingScheduled(s) ? "done" : "pending", note: [s.meetingTime && `Time: ${s.meetingTime}`, s.meetLink && `Google Meet: ${s.meetLink}`, s.calStatus && `Calendar status: ${s.calStatus}`, s.calRemark].filter(Boolean).join(" · ") || (meetingScheduled(s) ? "" : "Not scheduled yet") },
       { t: "Registration", d: s.regDate, state: s.regDate ? "done" : "pending" },
-      { t: `SCP submission: ${s.scp ?? "Pending"}`, state: s.scp === "Done" ? "done" : "pending" },
+      { t: s.phase2 ? `After meeting: ${s.phase2}` : `SCP submission: ${s.scp ?? "Pending"}`, state: scpSubmitted(s) ? "done" : s.phase2 ? "fail" : "pending", note: s.phase2 && s.scp ? `Calendar SCP: ${s.scp}` : "" },
+      ...(s.finalStatus ? [{ t: `Final status: ${s.finalStatus}`, state: (s.finalStatus === "Options LIVE on AJIO" ? "done" : /Rejected/i.test(s.finalStatus) ? "fail" : "pending") as Step["state"] }] : []),
       { t: "Account activated", d: s.activationDate, state: s.activationDate ? "done" : "pending" },
       { t: "Catalogue uploaded", d: s.uploadDate, state: s.uploadDate ? "done" : "pending" },
       { t: "Catalogue live", d: s.goLiveDate, state: s.goLiveDate ? "done" : "pending", note: s.liveOptions != null ? `${s.liveOptions} live options` : "" },
@@ -65,6 +66,7 @@ export function SellerModal({ s, onClose }: { s: Seller; onClose: () => void }) 
             <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
               {s.stage && <Tag tone="blue">{s.stage}</Tag>}{s.disposition && <Tag tone={s.interested ? "good" : ni ? "crit" : undefined}>{s.disposition}</Tag>}{s.priority && <Tag>Priority: {s.priority}</Tag>}
               {s.flags?.includes("dupId") && <Tag tone="warn">Seller ID shared with another brand</Tag>}
+              {(s.mergedRows ?? 0) > 1 && <Tag>Merged from {s.mergedRows} tracker rows</Tag>}
             </div>
           </div>
           <button className="btn" onClick={onClose}>Close ✕</button>
